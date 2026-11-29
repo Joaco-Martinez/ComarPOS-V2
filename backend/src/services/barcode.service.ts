@@ -13,15 +13,17 @@ import { currentTenantId } from "../context/tenantContext";
 import { tenantScope } from "../utils/tenantScope";
 import {
   ELEMENT_GAP_MM,
-  LABEL_GAP_MM,
   LABEL_PADDING_MM,
   LABEL_SIZE_KEYS,
   LINE_HEIGHT,
   MM_TO_PT,
   formatLabelPrice,
   normalizeDesigns,
+  normalizeSheet,
+  sheetGrid,
   type LabelDesign,
   type LabelDesigns,
+  type LabelSheet,
   type LabelSize,
 } from "./labelDesign";
 
@@ -123,6 +125,9 @@ async function exportPdf(params: {
   // Diseno a usar (el que se esta viendo en la vista previa, aunque no se
   // haya guardado). Sin diseno se usa el guardado del negocio.
   designs?: unknown;
+  // Hoja (papel, margenes, separacion, columnas/filas). Igual que el diseno:
+  // la que se ve en pantalla, o la guardada.
+  sheet?: unknown;
 }): Promise<Buffer> {
   const products = await getProducts(params.productIds, params.priceListIds);
 
@@ -130,7 +135,9 @@ async function exportPdf(params: {
     throw new Error("No hay productos con SKU para generar códigos de barra");
   }
 
-  const designs = params.designs ? normalizeDesigns(params.designs) : await getSavedDesigns();
+  const saved = params.designs && params.sheet ? null : await getSavedConfig();
+  const designs = params.designs ? normalizeDesigns(params.designs) : saved!.designs;
+  const sheet = params.sheet ? normalizeSheet(params.sheet) : saved!.sheet;
 
   const labels: BarcodeLabel[] = [];
   for (const p of products) {
@@ -142,21 +149,27 @@ async function exportPdf(params: {
     for (let i = 0; i < qty; i++) labels.push({ ...p, size });
   }
 
-  return renderLabelsPdf(labels, designs);
+  return renderLabelsPdf(labels, designs, sheet);
 }
 
-// Arma el PDF (A4) con las etiquetas ya resueltas - sin acceso a la DB.
-export async function renderLabelsPdf(labels: BarcodeLabel[], designs: LabelDesigns): Promise<Buffer> {
-  const doc = new PDFDocument({ size: "A4", margin: 20 });
+// Arma el PDF con las etiquetas ya resueltas - sin acceso a la DB. La hoja
+// define papel, margenes, separacion y columnas/filas (ver labelDesign.ts).
+export async function renderLabelsPdf(
+  labels: BarcodeLabel[],
+  designs: LabelDesigns,
+  sheetConfig?: LabelSheet
+): Promise<Buffer> {
+  const sheet = sheetConfig ?? normalizeSheet(null);
+  const pageSize: [number, number] = [sheet.pageWidthMm * MM_TO_PT, sheet.pageHeightMm * MM_TO_PT];
+  const doc = new PDFDocument({ size: pageSize, margin: 0 });
   const chunks: Buffer[] = [];
   doc.on("data", (c) => chunks.push(c));
   const finished = new Promise<Buffer>((resolve) => doc.on("end", () => resolve(Buffer.concat(chunks))));
 
-  const marginX = doc.page.margins.left;
-  const marginY = doc.page.margins.top;
-  const usableWidth = doc.page.width - marginX * 2;
-  const pageBottom = doc.page.height - marginY;
-  const gap = LABEL_GAP_MM * MM_TO_PT;
+  const marginX = sheet.marginLeftMm * MM_TO_PT;
+  const marginY = sheet.marginTopMm * MM_TO_PT;
+  const gapX = sheet.gapXMm * MM_TO_PT;
+  const gapY = sheet.gapYMm * MM_TO_PT;
 
   // Se agrupan las etiquetas por tamano (cada grupo arma su propia grilla de
   // columnas) para no mezclar tamanos distintos en una misma fila.
@@ -177,37 +190,59 @@ export async function renderLabelsPdf(labels: BarcodeLabel[], designs: LabelDesi
   };
 
   let y = marginY;
+  let rowOnPage = 0; // fila actual dentro de la hoja
+  let skip = sheet.skip; // posiciones a dejar vacias al principio
+  let started = false; // hay algo (o un salteo) en la hoja actual
+
+  const newPage = () => {
+    doc.addPage({ size: pageSize, margin: 0 });
+    y = marginY;
+    rowOnPage = 0;
+  };
 
   for (const group of groups) {
     const design = designs[group.size];
-    const w = Math.min(design.widthMm * MM_TO_PT, usableWidth);
-    const h = Math.min(design.heightMm * MM_TO_PT, pageBottom - marginY);
-    const cols = Math.max(1, Math.floor((usableWidth + gap) / (w + gap)));
+    const w = Math.min(design.widthMm, sheet.pageWidthMm) * MM_TO_PT;
+    const h = Math.min(design.heightMm, sheet.pageHeightMm) * MM_TO_PT;
+    const grid = sheetGrid(sheet, w / MM_TO_PT, h / MM_TO_PT);
+    // Con filas fijas se respeta lo que trae la hoja; en automatico se corta
+    // cuando la proxima fila ya no entra arriba del margen inferior.
+    const fits = () => (sheet.rows > 0 ? rowOnPage < grid.rows : y + h <= pageSize[1] - marginY + 0.5);
     let col = 0;
 
-    if (y + h > pageBottom) {
-      doc.addPage();
-      y = marginY;
-    }
+    if (started && !fits()) newPage();
+
+    const advance = () => {
+      started = true;
+      col += 1;
+      if (col >= grid.cols) {
+        col = 0;
+        y += h + gapY;
+        rowOnPage += 1;
+      }
+    };
 
     for (const label of group.items) {
-      if (y + h > pageBottom) {
-        doc.addPage();
-        y = marginY;
-        col = 0;
+      while (true) {
+        if (!fits()) newPage();
+        if (skip > 0) {
+          skip -= 1;
+          advance();
+          continue;
+        }
+        break;
       }
 
-      const x = marginX + col * (w + gap);
+      const x = marginX + col * (w + gapX);
       drawLabel(doc, label, design, await barcodePng(label.sku), x, y, w, h);
-
-      col += 1;
-      if (col >= cols) {
-        col = 0;
-        y += h + gap;
-      }
+      advance();
     }
 
-    if (col !== 0) y += h + gap; // cierra la fila parcial antes de pasar al siguiente grupo
+    // Cierra la fila parcial antes de pasar al siguiente grupo.
+    if (col !== 0) {
+      y += h + gapY;
+      rowOnPage += 1;
+    }
   }
 
   doc.end();
@@ -284,23 +319,27 @@ function drawLabel(
   doc.fillColor("#000000").font("Helvetica");
 }
 
-// Diseno guardado del negocio (Tenant.labelDesign); null = defaults.
-async function getSavedDesigns(): Promise<LabelDesigns> {
+// Diseno y hoja guardados del negocio (Tenant.labelDesign, un JSON con los
+// tres tamanos + "sheet"); null = defaults.
+async function getSavedConfig(): Promise<{ designs: LabelDesigns; sheet: LabelSheet }> {
   const tenantId = currentTenantId();
-  if (!tenantId) return normalizeDesigns(null);
+  if (!tenantId) return { designs: normalizeDesigns(null), sheet: normalizeSheet(null) };
   const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { labelDesign: true } });
-  return normalizeDesigns(tenant?.labelDesign ?? null);
+  const raw: any = tenant?.labelDesign ?? null;
+  return { designs: normalizeDesigns(raw), sheet: normalizeSheet(raw?.sheet) };
 }
 
-async function saveDesigns(raw: unknown): Promise<LabelDesigns> {
+async function saveConfig(rawDesigns: unknown, rawSheet: unknown): Promise<{ designs: LabelDesigns; sheet: LabelSheet }> {
   const tenantId = currentTenantId();
   if (!tenantId) throw new Error("No hay negocio en contexto");
-  const designs = normalizeDesigns(raw);
+  const designs = normalizeDesigns(rawDesigns);
+  // Sin hoja en el pedido se conserva la que estaba guardada.
+  const sheet = rawSheet !== undefined ? normalizeSheet(rawSheet) : (await getSavedConfig()).sheet;
   await prisma.tenant.update({
     where: { id: tenantId },
-    data: { labelDesign: designs as unknown as Prisma.InputJsonValue },
+    data: { labelDesign: { ...designs, sheet } as unknown as Prisma.InputJsonValue },
   });
-  return designs;
+  return { designs, sheet };
 }
 
 async function exportExcel(params: { productIds?: string[]; priceListIds?: string[] }): Promise<ExcelJS.Buffer> {
@@ -344,6 +383,6 @@ async function exportExcel(params: { productIds?: string[]; priceListIds?: strin
 export const barcodeService = {
   exportPdf,
   exportExcel,
-  getSavedDesigns,
-  saveDesigns,
+  getSavedConfig,
+  saveConfig,
 };

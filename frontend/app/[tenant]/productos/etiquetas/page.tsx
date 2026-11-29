@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import AppLayout from '@/components/AppLayout';
 import LabelPreview, { MM_PX, type PreviewProduct } from '@/components/labels/LabelPreview';
+import SheetSettings, { NumberField } from '@/components/labels/SheetSettings';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
 import type { PriceList, Product, ProductCategory, Supplier } from '@/types';
@@ -12,12 +13,15 @@ import { fmtKg, normalizeArray, num, productStock } from '@/lib/helpers';
 import { sortedVariants } from '@/lib/variants';
 import {
   DEFAULT_DESIGNS,
+  DEFAULT_SHEET,
   LABEL_SIZE_KEYS,
   normalizeDesigns,
+  normalizeSheet,
   type LabelAlign,
   type LabelDesign,
   type LabelDesigns,
   type LabelElementKey,
+  type LabelSheet,
   type LabelSize,
   type LabelTextStyle,
 } from '@/lib/labelDesign';
@@ -28,9 +32,10 @@ import {
 
 // Productos -> Etiquetas: elegir productos (filtros, cantidad, tamano), ver
 // como queda la etiqueta en cada tamano y editarla (letra, color, negrita,
-// alineacion, alto/ancho del codigo, orden de los elementos, medidas). El
-// diseno se guarda para todo el negocio (PUT /products/barcodes/design) y el
-// PDF se genera con el diseno que se ve en pantalla.
+// alineacion, alto/ancho del codigo, orden de los elementos, medidas) y la
+// hoja (papel, margenes, separacion, columnas/filas). Diseno y hoja se
+// guardan para todo el negocio (PUT /products/barcodes/design) y el PDF se
+// genera con lo que se ve en pantalla.
 
 const SIZE_LABELS: Record<LabelSize, string> = { chico: 'Chico', mediano: 'Mediano', grande: 'Grande' };
 const ELEMENT_LABELS: Record<LabelElementKey, string> = {
@@ -67,6 +72,8 @@ export default function EtiquetasPage() {
 
   const [designs, setDesigns] = useState<LabelDesigns>(DEFAULT_DESIGNS);
   const [savedDesigns, setSavedDesigns] = useState<LabelDesigns>(DEFAULT_DESIGNS);
+  const [sheet, setSheet] = useState<LabelSheet>(DEFAULT_SHEET);
+  const [savedSheet, setSavedSheet] = useState<LabelSheet>(DEFAULT_SHEET);
   const [savingDesign, setSavingDesign] = useState(false);
   const [editSize, setEditSize] = useState<LabelSize>('mediano');
   const [editElement, setEditElement] = useState<LabelElementKey>('name');
@@ -91,6 +98,9 @@ export default function EtiquetasPage() {
           const d = normalizeDesigns(dr.data.designs);
           setDesigns(d);
           setSavedDesigns(d);
+          const sh = normalizeSheet(dr.data.sheet);
+          setSheet(sh);
+          setSavedSheet(sh);
         }
       } finally {
         setLoading(false);
@@ -216,12 +226,18 @@ export default function EtiquetasPage() {
     };
   }, [sampleOptions, sampleId, activeLists, listPrices]);
 
+  // Tamano que se dibuja en la hoja de ejemplo: el que mas se va a imprimir.
+  const sheetSize = useMemo<LabelSize>(() => {
+    const best = LABEL_SIZE_KEYS.reduce((a, b) => (countBySize[b] > countBySize[a] ? b : a), editSize);
+    return countBySize[best] > 0 ? best : editSize;
+  }, [countBySize, editSize]);
+
   // ---- edicion del diseno ----
   const design = designs[editSize];
   const updateDesign = (fn: (d: LabelDesign) => LabelDesign) => {
     setDesigns((prev) => ({ ...prev, [editSize]: fn(prev[editSize]) }));
   };
-  const dirty = JSON.stringify(designs) !== JSON.stringify(savedDesigns);
+  const dirty = JSON.stringify(designs) !== JSON.stringify(savedDesigns) || JSON.stringify(sheet) !== JSON.stringify(savedSheet);
 
   const moveElement = (key: LabelElementKey, dir: -1 | 1) => {
     updateDesign((d) => {
@@ -240,10 +256,13 @@ export default function EtiquetasPage() {
   const saveDesign = async () => {
     setSavingDesign(true);
     try {
-      const { data } = await api.put('/products/barcodes/design', { designs });
+      const { data } = await api.put('/products/barcodes/design', { designs, sheet });
       const d = normalizeDesigns(data?.designs ?? designs);
       setDesigns(d);
       setSavedDesigns(d);
+      const sh = normalizeSheet(data?.sheet ?? sheet);
+      setSheet(sh);
+      setSavedSheet(sh);
       toast.success('Diseño guardado');
     } catch (err: any) {
       toast.error(err?.response?.data?.message ?? 'No se pudo guardar el diseño');
@@ -307,6 +326,7 @@ export default function EtiquetasPage() {
         body.quantities = quantities;
         body.sizes = sizes;
         body.designs = designs;
+        body.sheet = sheet;
       }
       const res = await api.post(`/products/barcodes/${type}`, body, { responseType: 'blob' });
       const url = URL.createObjectURL(res.data);
@@ -564,6 +584,7 @@ export default function EtiquetasPage() {
         .lbl-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) 130px 84px; grid-template-areas: "chk name size qty"; align-items: center; gap: 6px 8px; padding: 8px; border-bottom: 1px solid var(--border2); }
         .lbl-row:last-child { border-bottom: none; }
         .lbl-tap { display: inline-flex; align-items: center; justify-content: center; }
+        @media (max-width: 640px) { .lbl-sheet { grid-template-columns: minmax(0, 1fr) !important; } }
         @media (max-width: 767px) {
           .lbl-section { padding: 12px; border-radius: 12px; }
           .lbl-hide-sm { display: none; }
@@ -713,15 +734,13 @@ export default function EtiquetasPage() {
                   <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', fontSize: 13, color: 'var(--text2)' }}>
                     <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                       Ancho
-                      <input type="number" inputMode="numeric" min={15} max={200} value={design.widthMm}
-                        onChange={(e) => updateDesign((d) => ({ ...d, widthMm: Math.min(200, Math.max(15, num(e.target.value) || 15)) }))}
-                        style={{ width: 64, textAlign: 'center' }} /> mm
+                      <NumberField value={design.widthMm} min={15} max={200} width={64} ariaLabel="Ancho de la etiqueta en mm"
+                        onChange={(n) => updateDesign((d) => ({ ...d, widthMm: n }))} /> mm
                     </label>
                     <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                       Alto
-                      <input type="number" inputMode="numeric" min={10} max={200} value={design.heightMm}
-                        onChange={(e) => updateDesign((d) => ({ ...d, heightMm: Math.min(200, Math.max(10, num(e.target.value) || 10)) }))}
-                        style={{ width: 64, textAlign: 'center' }} /> mm
+                      <NumberField value={design.heightMm} min={10} max={200} width={64} ariaLabel="Alto de la etiqueta en mm"
+                        onChange={(n) => updateDesign((d) => ({ ...d, heightMm: n }))} /> mm
                     </label>
                     <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', minHeight: 36 }}>
                       <input type="checkbox" checked={design.border} onChange={(e) => updateDesign((d) => ({ ...d, border: e.target.checked }))} />
@@ -733,9 +752,26 @@ export default function EtiquetasPage() {
             </div>
           </section>
 
-          {/* 3. Productos */}
+          {/* 3. Hoja */}
           <section className="lbl-section">
-            <div style={{ fontWeight: 800, fontSize: 15 }}>3. Productos</div>
+            <div className="lbl-head">
+              <div>
+                <div style={{ fontWeight: 800, fontSize: 15 }}>3. Hoja para imprimir</div>
+                <div style={{ fontSize: 12, color: 'var(--text3)' }}>
+                  Papel, márgenes y separación entre etiquetas. Usalo si comprás hojas de etiquetas ya cortadas (ej. A4 autoadhesivas).
+                </div>
+              </div>
+              <button onClick={saveDesign} disabled={!dirty || savingDesign} className="btn btn-primary btn-xs" style={{ gap: 4 }}>
+                {savingDesign ? <span className="spinner" style={{ width: 12, height: 12 }} /> : <Save size={12} />}
+                {dirty ? 'Guardar' : 'Guardado'}
+              </button>
+            </div>
+            <SheetSettings sheet={sheet} onChange={setSheet} design={designs[sheetSize]} sizeName={SIZE_LABELS[sheetSize].toLowerCase()} />
+          </section>
+
+          {/* 4. Productos */}
+          <section className="lbl-section">
+            <div style={{ fontWeight: 800, fontSize: 15 }}>4. Productos</div>
             <p style={{ fontSize: 12, color: 'var(--text3)', margin: '2px 0 10px' }}>
               Elegí los productos, el tamaño y cuántas etiquetas querés de cada uno. Solo se listan los productos activos con SKU cargado.
             </p>

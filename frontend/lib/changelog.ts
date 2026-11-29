@@ -14,6 +14,21 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.12',
+    date: '2026-11-29',
+    title: 'Etiquetas en hojas precortadas',
+    sections: [
+      {
+        title: 'Nuevo',
+        items: [
+          'Hoja para imprimir configurable (Productos → Imprimir etiquetas, paso 3): elegís el papel (A4, Carta, Oficio o una medida propia), el margen de arriba y de la izquierda, la separación entre columnas y entre filas, y cuántas columnas y filas trae la hoja. Sirve para las hojas de etiquetas autoadhesivas que ya vienen cortadas: copiás las medidas del paquete y cada etiqueta cae en su lugar.',
+          'Saltear etiquetas: si una hoja ya está empezada, indicás cuántas etiquetas ya se usaron y el PDF empieza en la siguiente.',
+          'Las medidas de la etiqueta ahora aceptan decimales (por ejemplo 63,5 × 38,1 mm). La configuración de la hoja se guarda junto con el diseño, para todo el negocio.',
+        ],
+      },
+    ],
+  },
+  {
     version: '2.11',
     date: '2026-11-14',
     title: 'Etiquetas con vista previa y diseño propio',

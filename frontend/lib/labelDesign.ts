@@ -142,9 +142,89 @@ export function normalizeDesigns(raw: unknown): LabelDesigns {
   };
 }
 
+// ---- Hoja donde se imprimen las etiquetas ----
+// Para hojas de etiquetas precortadas (ej. A4 autoadhesivas compradas por
+// Mercado Libre) se eligen el papel, los margenes, la separacion entre
+// etiquetas, cuantas columnas/filas trae la hoja y cuantas etiquetas saltear
+// (para reusar una hoja empezada). columns/rows = 0 => automatico.
+export type LabelPaper = "A4" | "carta" | "oficio" | "custom";
+
+export type LabelSheet = {
+  paper: LabelPaper;
+  pageWidthMm: number;
+  pageHeightMm: number;
+  marginTopMm: number;
+  marginLeftMm: number;
+  gapXMm: number; // entre columnas
+  gapYMm: number; // entre filas
+  columns: number; // 0 = las que entren
+  rows: number; // 0 = las que entren
+  skip: number; // etiquetas a saltear al principio de la primera hoja
+};
+
+export const PAPER_SIZES: Record<Exclude<LabelPaper, "custom">, { widthMm: number; heightMm: number }> = {
+  A4: { widthMm: 210, heightMm: 297 },
+  carta: { widthMm: 215.9, heightMm: 279.4 },
+  oficio: { widthMm: 216, heightMm: 340 },
+};
+
+export const DEFAULT_SHEET: LabelSheet = {
+  paper: "A4",
+  pageWidthMm: 210,
+  pageHeightMm: 297,
+  marginTopMm: 7,
+  marginLeftMm: 7,
+  gapXMm: 3,
+  gapYMm: 3,
+  columns: 0,
+  rows: 0,
+  skip: 0,
+};
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+export function normalizeSheet(raw: unknown): LabelSheet {
+  const s: any = raw && typeof raw === "object" ? raw : {};
+  const paper: LabelPaper =
+    s.paper === "A4" || s.paper === "carta" || s.paper === "oficio" || s.paper === "custom" ? s.paper : DEFAULT_SHEET.paper;
+  const fixed = paper === "custom" ? null : PAPER_SIZES[paper];
+  return {
+    paper,
+    pageWidthMm: fixed ? fixed.widthMm : round1(clamp(s.pageWidthMm, 50, 500, DEFAULT_SHEET.pageWidthMm)),
+    pageHeightMm: fixed ? fixed.heightMm : round1(clamp(s.pageHeightMm, 50, 500, DEFAULT_SHEET.pageHeightMm)),
+    marginTopMm: round1(clamp(s.marginTopMm, 0, 100, DEFAULT_SHEET.marginTopMm)),
+    marginLeftMm: round1(clamp(s.marginLeftMm, 0, 100, DEFAULT_SHEET.marginLeftMm)),
+    gapXMm: round1(clamp(s.gapXMm, 0, 50, DEFAULT_SHEET.gapXMm)),
+    gapYMm: round1(clamp(s.gapYMm, 0, 50, DEFAULT_SHEET.gapYMm)),
+    columns: Math.floor(clamp(s.columns, 0, 30, 0)),
+    rows: Math.floor(clamp(s.rows, 0, 60, 0)),
+    skip: Math.floor(clamp(s.skip, 0, 500, 0)),
+  };
+}
+
+// Grilla para un tamano de etiqueta en la hoja. En automatico el margen
+// derecho/inferior se toma igual al izquierdo/superior.
+export function sheetGrid(sheet: LabelSheet, labelWmm: number, labelHmm: number) {
+  const usableW = sheet.pageWidthMm - sheet.marginLeftMm * 2;
+  const usableH = sheet.pageHeightMm - sheet.marginTopMm * 2;
+  const autoCols = Math.max(1, Math.floor((usableW + sheet.gapXMm) / (labelWmm + sheet.gapXMm)));
+  const autoRows = Math.max(1, Math.floor((usableH + sheet.gapYMm) / (labelHmm + sheet.gapYMm)));
+  const cols = sheet.columns > 0 ? sheet.columns : autoCols;
+  const rows = sheet.rows > 0 ? sheet.rows : autoRows;
+  const totalW = sheet.marginLeftMm + cols * labelWmm + (cols - 1) * sheet.gapXMm;
+  const totalH = sheet.marginTopMm + rows * labelHmm + (rows - 1) * sheet.gapYMm;
+  return {
+    cols,
+    rows,
+    perPage: cols * rows,
+    // Se sale del papel (con columnas/filas fijas que no entran).
+    overflowX: totalW > sheet.pageWidthMm + 0.05,
+    overflowY: totalH > sheet.pageHeightMm + 0.05,
+  };
+}
+
 export const MM_TO_PT = 72 / 25.4;
-// Separacion entre etiquetas en la hoja (para cortar) y margen interno.
-export const LABEL_GAP_MM = 3;
+// Margen interno de la etiqueta.
 export const LABEL_PADDING_MM = 1.5;
 export const ELEMENT_GAP_MM = 0.6;
 export const LINE_HEIGHT = 1.15;

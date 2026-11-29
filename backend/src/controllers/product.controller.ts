@@ -580,8 +580,9 @@ export const productController = {
       const { productIds, quantities, sizes, priceListIds } = barcodeParams(req);
       // Diseno de la vista previa (POST); sin el se usa el guardado.
       const designs = req.method === "POST" ? req.body?.designs : undefined;
+      const sheet = req.method === "POST" ? req.body?.sheet : undefined;
 
-      const buffer = await barcodeService.exportPdf({ productIds, quantities, sizes, priceListIds, designs });
+      const buffer = await barcodeService.exportPdf({ productIds, quantities, sizes, priceListIds, designs, sheet });
 
       res.setHeader("Content-Type", "application/pdf");
       res.setHeader("Content-Disposition", 'attachment; filename="codigos-de-barra.pdf"');
@@ -593,7 +594,7 @@ export const productController = {
 
   async getLabelDesign(_req: Request, res: Response, next: NextFunction) {
     try {
-      res.json({ designs: await barcodeService.getSavedDesigns() });
+      res.json(await barcodeService.getSavedConfig());
     } catch (err) {
       next(err);
     }
@@ -601,7 +602,7 @@ export const productController = {
 
   async saveLabelDesign(req: Request, res: Response, next: NextFunction) {
     try {
-      res.json({ designs: await barcodeService.saveDesigns(req.body?.designs) });
+      res.json(await barcodeService.saveConfig(req.body?.designs, req.body?.sheet));
     } catch (err) {
       next(err);
     }
