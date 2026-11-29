@@ -10,7 +10,7 @@ import { useParams } from 'next/navigation';
 // navegador. No usa el store de notificaciones (Notification model) a
 // proposito: esto es un anuncio de producto para TODOS los usuarios, no un
 // evento de negocio individual.
-const LATEST_ID = 'etiquetas-editor-2026-11-14';
+const LATEST_ID = 'etiquetas-hoja-2026-11-29';
 const STORAGE_KEY = 'comarpos-whatsnew-seen';
 
 export default function WhatsNewModal() {
@@ -40,20 +40,21 @@ export default function WhatsNewModal() {
             </div>
             <div>
               <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 1, fontWeight: 700 }}>Novedades</div>
-              <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)' }}>Etiquetas a tu gusto</div>
+              <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)' }}>Etiquetas en hojas precortadas</div>
             </div>
           </div>
           <button className="btn btn-ghost btn-xs" onClick={dismiss}><X size={14} /></button>
         </div>
 
         <p style={{ fontSize: 13, color: 'var(--text2)', lineHeight: 1.6, margin: '0 0 12px' }}>
-          Ahora ves cómo queda la etiqueta antes de imprimirla y la podés diseñar como quieras.
+          Si comprás hojas de etiquetas autoadhesivas (ej. A4 por Mercado Libre), ahora el PDF cae justo en cada etiqueta.
         </p>
 
         <ul style={{ fontSize: 13, color: 'var(--text2)', lineHeight: 1.7, margin: '0 0 18px', paddingLeft: 18 }}>
-          <li><strong>Dónde</strong>: en Productos → Imprimir etiquetas.</li>
-          <li><strong>Vista previa</strong>: ves la etiqueta chica, mediana y grande con un producto real.</li>
-          <li><strong>A tu gusto</strong>: agrandá el nombre, achicá el código de barras, cambiá colores (ej. el precio en efectivo en rojo), el orden y las medidas. El diseño queda guardado para todo el negocio.</li>
+          <li><strong>Dónde</strong>: en Productos → Imprimir etiquetas, paso 3 &quot;Hoja para imprimir&quot;.</li>
+          <li><strong>Todo a medida</strong>: papel (A4, Carta, Oficio o propio), márgenes, separación entre etiquetas en mm, y cuántas columnas y filas trae la hoja.</li>
+          <li><strong>Hojas empezadas</strong>: indicá cuántas etiquetas ya usaste y el PDF arranca en la siguiente.</li>
+          <li><strong>Al imprimir</strong>: elegí escala 100% / &quot;Tamaño real&quot;, no &quot;Ajustar a la página&quot;.</li>
         </ul>
 
         <div style={{ display: 'flex', gap: 8 }}>
