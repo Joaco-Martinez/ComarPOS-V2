@@ -14,6 +14,19 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.13',
+    date: '2026-11-30',
+    title: 'Link de la tienda con el logo del negocio',
+    sections: [
+      {
+        title: 'Mejoras',
+        items: [
+          'Al compartir el link de tu tienda online por WhatsApp, Instagram, Facebook u otras apps, la vista previa ahora muestra el logo y el nombre de tu negocio (y la descripción de la tienda) en vez de la imagen de ComarPOS. Si no cargaste logo, se muestra la inicial del negocio con el color de tu tienda.',
+        ],
+      },
+    ],
+  },
+  {
     version: '2.12',
     date: '2026-11-29',
     title: 'Etiquetas en hojas precortadas',
