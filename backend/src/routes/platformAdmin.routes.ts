@@ -6,6 +6,8 @@ import { salesLeadController } from "../controllers/salesLead.controller";
 import { printboxFirmwareController } from "../controllers/printboxFirmware.controller";
 import { platformAuthMiddleware } from "../middleware/platformAuth";
 import { loginRateLimiter } from "../middleware/rateLimit";
+import { integrationKeyMiddleware } from "../middleware/integrationKey";
+import { financeIntegrationService } from "../services/financeIntegration.service";
 
 const router = Router();
 
@@ -35,6 +37,17 @@ function uploadFirmwareMiddleware(req: any, res: any, next: any) {
     next();
   });
 }
+
+// Lectura server-to-server para el sistema de mensualidades (negocios,
+// precio mensual y pagos de los ultimos 12 meses) -- auth por clave en
+// header, no por sesion de super-admin. Ver middleware/integrationKey.ts.
+router.get("/integration/finance", integrationKeyMiddleware, async (_req, res, next) => {
+  try {
+    res.json(await financeIntegrationService.getFinanceSummary());
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.post("/auth/login", loginRateLimiter, platformAdminController.login);
 router.post("/auth/logout", platformAdminController.logout);
