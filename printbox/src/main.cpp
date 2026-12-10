@@ -243,7 +243,8 @@ static const char* API_PAIR_PATH = "/printbox/pair";
 // Incrementar a mano en cada release y subir el .bin nuevo desde
 // platform-admin (POST /platform-admin/printbox-firmware) antes de esperar
 // que los devices ya en campo lo detecten (ver checkForFirmwareUpdate()).
-#define FIRMWARE_VERSION 1
+// 2: comandas de cocina (payload kind=COMANDA, ver printComandaFromPayload)
+#define FIRMWARE_VERSION 2
 
 // Coincide 1:1 con el enum PrintboxBoard del backend (schema.prisma) -- el
 // backend usa esto para elegir CUAL de los dos .bin ofrecer, asi que un
@@ -344,6 +345,7 @@ void showPairingScreen(const String &apIp) {
 
 bool sendChunked(const uint8_t* data, size_t len, int chunkSize = 64, int delayMs = 30);
 bool printTicketFromPayload(JsonDocument &doc);
+bool printComandaFromPayload(JsonDocument &doc);
 
 // ================= IDENTIDAD DEL DISPOSITIVO =================
 // El ESP32 tiene una MAC de fabrica unica por chip (efuse) -- la usamos
@@ -1257,10 +1259,14 @@ void pollForPrintJob() {
   String saleId = ticketDoc["saleId"] | "";
   Serial.println("Job recibido: " + saleId);
 
-  showStatus(DeviceStatus::PRINTING, saleId);
-  bool ok = printTicketFromPayload(ticketDoc);
+  // Comanda de cocina (ComarPOS Gastro): sin precios, letra grande, no
+  // cuenta como ticket en los contadores.
+  bool isComanda = strcmp((const char*)(ticketDoc["kind"] | ""), "COMANDA") == 0;
 
-  if (ok) {
+  showStatus(DeviceStatus::PRINTING, saleId);
+  bool ok = isComanda ? printComandaFromPayload(ticketDoc) : printTicketFromPayload(ticketDoc);
+
+  if (ok && !isComanda) {
     // ticketDoc["invoice"] solo esta presente si la venta esta facturada de
     // verdad por AFIP (ver isInvoiced en printTicketFromPayload) -- mismo
     // criterio para contar como facturado/no facturado.
@@ -2550,6 +2556,77 @@ bool ok = sendChunked(
   // stop() de arriba.
   lastPrinterRetryAt = 0;
 
+  return ok;
+}
+
+// ================= COMANDA (ComarPOS Gastro) =================
+// Payload: { kind:"COMANDA", station, where, number, round, waiter, guests,
+// sentAt, customerName, reprint, items:[{ quantity, name, notes, seat,
+// modifiers:[string] }] }. Sin precios ni logo: letra grande para leer de
+// lejos en la cocina. Mismo cierre (feed + corte + "empujon") que el ticket.
+bool printComandaFromPayload(JsonDocument &doc) {
+  if (cfg.printerIp == IPAddress((uint32_t)0)) {
+    Serial.println("No hay IP de impresora configurada.");
+    return false;
+  }
+  ensurePrinterConnected();
+  if (!printerClient.connected()) {
+    Serial.println("ERROR: impresora no conectada.");
+    return false;
+  }
+
+  String t;
+  t += "\x1B\x40";
+  t += "\x1B\x61\x01"; // centrado
+  if (doc["reprint"] | false) {
+    t += escPrintMode(true, false, false);
+    t += "*** REIMPRESION ***\n";
+  }
+  t += escPrintMode(true, true, true);
+  t += utf8ToAscii(String((const char*)(doc["station"] | "COCINA"))) + "\n";
+  t += escPrintMode(true, true, false);
+  t += utf8ToAscii(String((const char*)(doc["where"] | ""))) + "\n";
+  t += escPrintMode(false, false, false);
+  t += "Pedido #" + String((long)(doc["number"] | 0)) + " - Ronda " + String((long)(doc["round"] | 0)) + "\n";
+  String meta = utf8ToAscii(String((const char*)(doc["sentAt"] | "")));
+  const char* waiter = doc["waiter"] | "";
+  if (strlen(waiter)) meta += " - " + utf8ToAscii(String(waiter));
+  long guests = doc["guests"] | 0;
+  if (guests > 0) meta += " - " + String(guests) + " pax";
+  t += meta + "\n";
+  const char* customer = doc["customerName"] | "";
+  if (strlen(customer)) t += "Cliente: " + utf8ToAscii(String(customer)) + "\n";
+  t += "\x1B\x61";
+  t.concat("\x00", 1); // alinear izquierda (concat: "+=" corta en el 0x00)
+  t += "------------------------------------------\n";
+
+  for (JsonObject item : doc["items"].as<JsonArray>()) {
+    t += escPrintMode(true, true, false);
+    t += String((long)(item["quantity"] | 1)) + " x " + utf8ToAscii(String((const char*)(item["name"] | ""))) + "\n";
+    t += escPrintMode(false, false, false);
+    for (JsonVariant m : item["modifiers"].as<JsonArray>()) {
+      t += "   + " + utf8ToAscii(String((const char*)(m | ""))) + "\n";
+    }
+    const char* notes = item["notes"] | "";
+    if (strlen(notes)) {
+      t += escPrintMode(true, false, false);
+      t += "   >> " + utf8ToAscii(String(notes)) + "\n";
+      t += escPrintMode(false, false, false);
+    }
+    long seat = item["seat"] | 0;
+    if (seat > 0) t += "   (comensal " + String(seat) + ")\n";
+  }
+  t += "------------------------------------------\n";
+  t += "\x1B\x64\x06"; // feed
+  t.concat("\x1D\x56\x42\x00", 4); // corte total (ver nota en printTicketFromPayload)
+  t += "\x1B\x40"; // "empujon" para que la TP450S ejecute el corte ya
+
+  bool ok = sendChunked((const uint8_t*)t.c_str(), t.length(), 32, 60);
+  if (ok) delay(1200);
+
+  printerClient.stop();
+  delay(500);
+  lastPrinterRetryAt = 0;
   return ok;
 }
 

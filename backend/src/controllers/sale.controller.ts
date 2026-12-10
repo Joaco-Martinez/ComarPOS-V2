@@ -1,3 +1,5 @@
+import { currentTenantId } from "../context/tenantContext";
+import { isValidGastroStockOverride, runWithStockPolicy } from "../services/sale/stockPolicy";
 import { Request, Response, NextFunction } from "express";
 import { saleService } from "../services/sale.service";
 import {
@@ -236,10 +238,14 @@ export const saleController = {
         });
       }
 
-      const newSale = await saleService.create({
-        ...(normalized.payload as any),
-        userId,
-      });
+      // ComarPOS Gastro puede cobrar una mesa aunque falte stock (ver stockPolicy.ts).
+      const allowNegative = isValidGastroStockOverride(req.headers["x-gastro-stock-override"], currentTenantId());
+      const newSale = await runWithStockPolicy({ allowNegative }, () =>
+        saleService.create({
+          ...(normalized.payload as any),
+          userId,
+        })
+      );
 
       res.status(201).json(safeJson(newSale));
     } catch (err) {

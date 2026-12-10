@@ -226,6 +226,24 @@ model Tenant {
   roomTypes         RoomType[]
   rooms             Room[]
   reservations      Reservation[]
+  diningAreas       DiningArea[]
+  diningTables      DiningTable[]
+  kitchenStations   KitchenStation[]
+  diningOrders      DiningOrder[]
+  kitchenDisplays   KitchenDisplay[]
+  menuSite          MenuSite?
+  menuSections      MenuSection[]
+  menuSectionItems  MenuSectionItem[]
+  gastroProductFlags GastroProductFlag[]
+  tableRequests     TableRequest[]
+  gastroSettings    GastroSettings?
+  gastroStaffProfiles GastroStaffProfile[]
+  menuModifierGroups  MenuModifierGroup[]
+  menuModifierOptions MenuModifierOption[]
+  productModifierGroups ProductModifierGroup[]
+  diningPayments    DiningPayment[]
+  diningReservations DiningReservation[]
+  diningPriceRules  DiningPriceRule[]
   convertedFromLead SalesLead?
   userAccesses      UserTenantAccess[]
 }
@@ -453,6 +471,11 @@ model User {
   supplierAccountMovements   SupplierAccountMovement[]
   reservations               Reservation[]
   orders                     Order[]
+  diningOrdersWaited         DiningOrder[]             @relation("DiningOrderWaiter")
+  diningOrderItemsVoided     DiningOrderItem[]         @relation("DiningOrderItemVoidedBy")
+  tableRequestsResolved      TableRequest[]            @relation("TableRequestResolvedBy")
+  gastroStaffProfile         GastroStaffProfile?
+  diningReservationsCreated  DiningReservation[]       @relation("DiningReservationCreatedBy")
   orderTransferVerifications Order[]                   @relation("OrderTransferVerifiedBy")
   tenantAccesses             UserTenantAccess[]        @relation("UserTenantAccessUser")
   tenantAccessesGranted      UserTenantAccess[]        @relation("UserTenantAccessInvitedBy")
@@ -516,6 +539,7 @@ model Client {
   repairOrders      RepairOrder[]
   reservations      Reservation[]
   orders            Order[]
+  diningOrders      DiningOrder[]
 
   @@unique([tenantId, dni])
   @@unique([tenantId, gmail])
@@ -557,6 +581,9 @@ model BusinessLocation {
   repairOrders       RepairOrder[]
   rooms              Room[]
   reservations       Reservation[]
+  diningAreas        DiningArea[]
+  kitchenStations    KitchenStation[]
+  diningOrders       DiningOrder[]
   storefrontConfigs  TenantStorefrontConfig[]
   orders             Order[]
   defaultForUsers    User[]
@@ -690,6 +717,11 @@ model Product {
   stock               ProductStock[]
   repairOrderItems    RepairOrderItem[]
   orderItems          OrderItem[]
+  diningOrderItems    DiningOrderItem[]
+  menuSectionItems    MenuSectionItem[]
+  gastroFlag          GastroProductFlag?
+  modifierGroups      ProductModifierGroup[]
+  modifierOptions     MenuModifierOption[]
 
   @@unique([tenantId, sku])
   @@index([sku])
@@ -1162,6 +1194,7 @@ model Sale {
   repairOrder             RepairOrder?
   reservation             Reservation?
   order                   Order?
+  diningOrder             DiningOrder?
 
   @@index([quotationExpiresAt])
   @@index([clientId])
@@ -2816,4 +2849,586 @@ model UserTenantAccess {
 
   @@unique([userId, tenantId])
   @@index([tenantId])
+}
+
+// ═══════════════════════════════════════════════════
+// ComarPOS Gastro (proyecto aparte en B:\ComarPOS-Gastro, misma DB)
+// ═══════════════════════════════════════════════════
+// Estas tablas las usa SOLO el backend de ComarPOS Gastro, pero viven aca
+// porque las migraciones de la base compartida se hacen unicamente desde
+// este schema (Gastro nunca corre `prisma migrate`, solo `generate` sobre
+// una copia sincronizada -- ver ComarPOS-Gastro/backend/scripts/syncSchema).
+// Mismo patron que Hoteleria: al cobrar una cuenta se genera una Sale
+// normal (via la API de este backend, POST /sales), DiningOrder.saleId.
+
+// Ambiente del salon: Salon, Terraza, Barra, Vereda...
+model DiningArea {
+  id                 String            @id @default(uuid())
+  tenantId           String?
+  tenant             Tenant?           @relation(fields: [tenantId], references: [id])
+  businessLocationId String?
+  businessLocation   BusinessLocation? @relation(fields: [businessLocationId], references: [id])
+  name               String
+  sortOrder          Int               @default(0)
+  isActive           Boolean           @default(true)
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  tables             DiningTable[]
+
+  @@index([tenantId])
+  @@index([businessLocationId])
+}
+
+// Mesa. posX/posY/width/height en % del lienzo del plano (0-100), asi el
+// plano escala igual en cualquier pantalla.
+model DiningTable {
+  id        String            @id @default(uuid())
+  tenantId  String?
+  tenant    Tenant?           @relation(fields: [tenantId], references: [id])
+  areaId    String
+  area      DiningArea        @relation(fields: [areaId], references: [id])
+  name      String
+  seats     Int               @default(4)
+  shape     DiningTableShape  @default(SQUARE)
+  posX      Float             @default(0)
+  posY      Float             @default(0)
+  width     Float             @default(10)
+  height    Float             @default(10)
+  status    DiningTableStatus @default(LIBRE)
+  isActive  Boolean           @default(true)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  // Token del QR de la mesa (carta online / pedidos desde la mesa). Se
+  // regenera para invalidar QRs impresos.
+  qrToken   String?           @unique
+  orders    DiningOrder[]
+  requests  TableRequest[]
+  reservations DiningReservation[]
+
+  @@index([tenantId])
+  @@index([areaId])
+}
+
+// Estacion de cocina/barra. categoryIds = ProductCategory.id que salen por
+// esta estacion; isDefault = donde cae lo que no matchea ninguna.
+model KitchenStation {
+  id                 String            @id @default(uuid())
+  tenantId           String?
+  tenant             Tenant?           @relation(fields: [tenantId], references: [id])
+  businessLocationId String?
+  businessLocation   BusinessLocation? @relation(fields: [businessLocationId], references: [id])
+  name               String
+  categoryIds        String[]          @default([])
+  isDefault          Boolean           @default(false)
+  // Impresora de la estacion (fase 2, cuando el firmware soporte comandas).
+  printboxDeviceId   String?
+  isActive           Boolean           @default(true)
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  items              DiningOrderItem[]
+  displays           KitchenDisplay[]
+
+  @@index([tenantId])
+}
+
+// Cuenta abierta: de una mesa, de mostrador, take-away o delivery.
+// number = correlativo por tenant y dia (para cantar "la 23").
+model DiningOrder {
+  id                 String            @id @default(uuid())
+  tenantId           String?
+  tenant             Tenant?           @relation(fields: [tenantId], references: [id])
+  businessLocationId String?
+  businessLocation   BusinessLocation? @relation(fields: [businessLocationId], references: [id])
+  number             Int
+  type               DiningOrderType   @default(MESA)
+  tableId            String?
+  table              DiningTable?      @relation(fields: [tableId], references: [id])
+  waiterId           String?
+  waiter             User?             @relation("DiningOrderWaiter", fields: [waiterId], references: [id])
+  clientId           String?
+  client             Client?           @relation(fields: [clientId], references: [id])
+  guests             Int               @default(1)
+  customerName       String?
+  customerPhone      String?
+  deliveryAddress    String?
+  status             DiningOrderStatus @default(ABIERTA)
+  tipAmount          Float             @default(0)
+  notes              String?
+  openedAt           DateTime          @default(now())
+  billRequestedAt    DateTime?
+  closedAt           DateTime?
+  // Lock contra doble cobro: se setea al arrancar el checkout y se limpia
+  // si falla (mismo criterio que Sale.afipProcessingUntil).
+  checkoutLockUntil  DateTime?
+  saleId             String?           @unique
+  sale               Sale?             @relation(fields: [saleId], references: [id])
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  items              DiningOrderItem[]
+  requests           TableRequest[]
+  // Canal y pedidos online (carta online / apps de delivery)
+  source             DiningOrderSource  @default(SALON)
+  externalRef        String?
+  publicToken        String?            @unique
+  onlineState        DiningOnlineState?
+  deliveryFee        Float              @default(0)
+  scheduledFor       DateTime?
+  customerEmail      String?
+  payments           DiningPayment[]
+  reservations       DiningReservation[]
+
+  @@index([tenantId])
+  @@index([tableId])
+  @@index([status])
+  @@index([openedAt])
+}
+
+// round = numero de envio a cocina (1ra ronda, 2da ronda...), 0 mientras
+// es BORRADOR. unitPrice es precio final con IVA, igual que SaleItem.
+model DiningOrderItem {
+  id            String              @id @default(uuid())
+  orderId       String
+  order         DiningOrder         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product             @relation(fields: [productId], references: [id])
+  nameSnapshot  String
+  unitPrice     Float
+  quantity      Int                 @default(1)
+  notes         String?
+  modifiers     Json?
+  // Precio de lista antes de adicionales/reglas (unitPrice ya los incluye)
+  basePrice     Float?
+  priceRuleName String?
+  seat          Int?
+  stationId     String?
+  station       KitchenStation?     @relation(fields: [stationId], references: [id])
+  round         Int                 @default(0)
+  kitchenStatus DiningKitchenStatus @default(BORRADOR)
+  sentAt        DateTime?
+  startedAt     DateTime?
+  readyAt       DateTime?
+  deliveredAt   DateTime?
+  voidReason    String?
+  voidedById    String?
+  voidedBy      User?               @relation("DiningOrderItemVoidedBy", fields: [voidedById], references: [id])
+  voidedAt      DateTime?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  @@index([orderId])
+  @@index([productId])
+  @@index([stationId, kitchenStatus])
+}
+
+// Pantalla de cocina (KDS) vinculada con un codigo, sin login de usuario.
+// tokenHash = sha256 del token que guarda el navegador de la pantalla.
+model KitchenDisplay {
+  id          String          @id @default(uuid())
+  tenantId    String?
+  tenant      Tenant?         @relation(fields: [tenantId], references: [id])
+  stationId   String?
+  station     KitchenStation? @relation(fields: [stationId], references: [id])
+  name        String
+  pairingCode String?         @unique
+  pairingExpiresAt DateTime?
+  tokenHash   String?         @unique
+  lastSeenAt  DateTime?
+  isActive    Boolean         @default(true)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([tenantId])
+}
+
+enum DiningTableShape {
+  SQUARE
+  ROUND
+  RECT
+}
+
+enum DiningTableStatus {
+  LIBRE
+  OCUPADA
+  CUENTA_PEDIDA
+  RESERVADA
+  BLOQUEADA
+}
+
+enum DiningOrderType {
+  MESA
+  MOSTRADOR
+  TAKE_AWAY
+  DELIVERY
+}
+
+enum DiningOrderStatus {
+  ABIERTA
+  CUENTA_PEDIDA
+  COBRADA
+  ANULADA
+}
+
+enum DiningKitchenStatus {
+  BORRADOR
+  ENVIADO
+  EN_PREPARACION
+  LISTO
+  ENTREGADO
+  ANULADO
+}
+
+// ---------------------------------------------------------------------------
+// ComarPOS Gastro: carta online + pedidos desde la mesa (QR)
+// ---------------------------------------------------------------------------
+
+// Carta online publica del restaurante (una por negocio). theme es JSON libre
+// (colores, tipografias, layout); lo valida y sanea ComarPOS Gastro.
+model MenuSite {
+  id               String        @id @default(uuid())
+  tenantId         String        @unique
+  tenant           Tenant        @relation(fields: [tenantId], references: [id])
+  slug             String        @unique
+  isPublished      Boolean       @default(false)
+  orderingEnabled  Boolean       @default(false)
+  requireApproval  Boolean       @default(true)
+  allowCallWaiter  Boolean       @default(true)
+  allowRequestBill Boolean       @default(true)
+  title            String
+  subtitle         String?
+  welcomeText      String?
+  footerText       String?
+  logoUrl          String?
+  coverUrl         String?
+  phone            String?
+  whatsapp         String?
+  instagram        String?
+  address          String?
+  hoursText        String?
+  theme            Json?
+  // Pedidos online (para llevar / delivery) desde la carta publica
+  onlineOrdersEnabled Boolean    @default(false)
+  takeAwayEnabled  Boolean       @default(true)
+  deliveryEnabled  Boolean       @default(false)
+  deliveryFee      Float         @default(0)
+  deliveryMinOrder Float         @default(0)
+  deliveryZonesText String?
+  onlinePayCash    Boolean       @default(true)
+  onlinePayMp      Boolean       @default(false)
+  onlineEtaMinutes Int           @default(30)
+  // Pagar la cuenta desde el QR de la mesa (Mercado Pago)
+  tablePayEnabled  Boolean       @default(false)
+  // Reservas online
+  reservationsEnabled    Boolean @default(false)
+  reservationAutoConfirm Boolean @default(false)
+  reservationMaxParty    Int     @default(10)
+  reservationSlotMinutes Int     @default(30)
+  reservationCapacity    Int     @default(40)
+  reservationHours       Json?
+  // Idiomas extra de la carta (ej. ["en","pt"]) y textos traducidos del local
+  languages        String[]      @default([])
+  translations     Json?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  sections         MenuSection[]
+}
+
+// Seccion de la carta online (Entradas, Platos, Bebidas...). availableFrom/To
+// en "HH:mm" hora Argentina: fuera de ese rango no se muestra (ej. desayunos).
+model MenuSection {
+  id            String            @id @default(uuid())
+  tenantId      String?
+  tenant        Tenant?           @relation(fields: [tenantId], references: [id])
+  siteId        String
+  site          MenuSite          @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  name          String
+  description   String?
+  imageUrl      String?
+  sortOrder     Int               @default(0)
+  isVisible     Boolean           @default(true)
+  availableFrom String?
+  availableTo   String?
+  translations  Json?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  items         MenuSectionItem[]
+
+  @@index([tenantId])
+  @@index([siteId])
+}
+
+// Producto de ComarPOS dentro de una seccion de la carta, con textos/foto
+// propios de la carta. El precio siempre sale de Product.price.
+model MenuSectionItem {
+  id          String      @id @default(uuid())
+  tenantId    String?
+  tenant      Tenant?     @relation(fields: [tenantId], references: [id])
+  sectionId   String
+  section     MenuSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  displayName String?
+  description String?
+  imageUrl    String?
+  badges      String[]    @default([])
+  isFeatured  Boolean     @default(false)
+  isVisible   Boolean     @default(true)
+  sortOrder   Int         @default(0)
+  translations Json?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@unique([sectionId, productId])
+  @@index([tenantId])
+  @@index([productId])
+}
+
+// Marca de "agotado" de un plato (carta del mozo y carta online).
+model GastroProductFlag {
+  id        String   @id @default(uuid())
+  tenantId  String?
+  tenant    Tenant?  @relation(fields: [tenantId], references: [id])
+  productId String   @unique
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  isSoldOut Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
+// Solicitud hecha por el cliente desde el QR de la mesa: pedido, llamar al
+// mozo o pedir la cuenta. items: [{ productId, name, unitPrice, quantity, notes }].
+model TableRequest {
+  id           String             @id @default(uuid())
+  tenantId     String?
+  tenant       Tenant?            @relation(fields: [tenantId], references: [id])
+  tableId      String
+  table        DiningTable        @relation(fields: [tableId], references: [id])
+  orderId      String?
+  order        DiningOrder?       @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  type         TableRequestType
+  status       TableRequestStatus @default(PENDIENTE)
+  items        Json?
+  total        Float              @default(0)
+  customerName String?
+  note         String?
+  rejectReason String?
+  createdAt    DateTime           @default(now())
+  resolvedAt   DateTime?
+  resolvedById String?
+  resolvedBy   User?              @relation("TableRequestResolvedBy", fields: [resolvedById], references: [id])
+
+  @@index([tenantId, status])
+  @@index([tableId])
+}
+
+enum TableRequestType {
+  PEDIDO
+  LLAMAR_MOZO
+  PEDIR_CUENTA
+}
+
+enum TableRequestStatus {
+  PENDIENTE
+  ACEPTADA
+  RECHAZADA
+}
+
+// ---------------------------------------------------------------------------
+// ComarPOS Gastro: adicionales, permisos, pagos online, reservas, precios
+// ---------------------------------------------------------------------------
+
+// Configuracion general de Gastro por negocio.
+// permissions: { MOZO: string[], CAJERO: string[], ENCARGADO: string[] }
+// channelCommissions: { PEDIDOSYA: 25, RAPPI: 28, OTRA_APP: 0 } (% por canal)
+model GastroSettings {
+  id                 String   @id @default(uuid())
+  tenantId           String   @unique
+  tenant             Tenant   @relation(fields: [tenantId], references: [id])
+  permissions        Json?
+  channelCommissions Json?
+  comandaPrintMode   String   @default("NAVEGADOR")
+  onboardingDone     Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+// Rol dentro de Gastro (aparte del Role de ComarPOS) y PIN de autorizacion.
+model GastroStaffProfile {
+  id        String     @id @default(uuid())
+  tenantId  String?
+  tenant    Tenant?    @relation(fields: [tenantId], references: [id])
+  userId    String     @unique
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      GastroRole @default(MOZO)
+  pinHash   String?
+  updatedAt DateTime   @updatedAt
+
+  @@index([tenantId])
+}
+
+enum GastroRole {
+  MOZO
+  CAJERO
+  ENCARGADO
+}
+
+// Grupo de adicionales/opciones (ej. "Punto de la carne", "Guarnicion",
+// "Extras"). minSelect/maxSelect definen si es obligatorio y cuantas.
+model MenuModifierGroup {
+  id        String                 @id @default(uuid())
+  tenantId  String?
+  tenant    Tenant?                @relation(fields: [tenantId], references: [id])
+  name      String
+  minSelect Int                    @default(0)
+  maxSelect Int                    @default(1)
+  sortOrder Int                    @default(0)
+  isActive  Boolean                @default(true)
+  translations Json?
+  createdAt DateTime               @default(now())
+  updatedAt DateTime               @updatedAt
+  options   MenuModifierOption[]
+  products  ProductModifierGroup[]
+
+  @@index([tenantId])
+}
+
+// Opcion de un grupo. productId opcional: si esta, al cobrar descuenta
+// stock de ese producto (ej. combo "elegi tu principal").
+model MenuModifierOption {
+  id         String            @id @default(uuid())
+  tenantId   String?
+  tenant     Tenant?           @relation(fields: [tenantId], references: [id])
+  groupId    String
+  group      MenuModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  name       String
+  priceDelta Float             @default(0)
+  productId  String?
+  product    Product?          @relation(fields: [productId], references: [id], onDelete: SetNull)
+  isActive   Boolean           @default(true)
+  sortOrder  Int               @default(0)
+  translations Json?
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  @@index([tenantId])
+  @@index([groupId])
+}
+
+model ProductModifierGroup {
+  id        String            @id @default(uuid())
+  tenantId  String?
+  tenant    Tenant?           @relation(fields: [tenantId], references: [id])
+  productId String
+  product   Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  groupId   String
+  group     MenuModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  sortOrder Int               @default(0)
+
+  @@unique([productId, groupId])
+  @@index([tenantId])
+  @@index([groupId])
+}
+
+// Pago online de una cuenta (Mercado Pago desde el QR de la mesa o pedido
+// online). Al cobrar la cuenta, los APROBADO sin appliedAt se suman como pago.
+model DiningPayment {
+  id           String              @id @default(uuid())
+  tenantId     String?
+  tenant       Tenant?             @relation(fields: [tenantId], references: [id])
+  orderId      String
+  order        DiningOrder         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  provider     String              @default("MERCADOPAGO")
+  method       String              @default("QR_MERCADOPAGO")
+  amount       Float
+  tipAmount    Float               @default(0)
+  status       DiningPaymentStatus @default(PENDIENTE)
+  preferenceId String?
+  externalId   String?             @unique
+  payerName    String?
+  appliedAt    DateTime?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  @@index([tenantId])
+  @@index([orderId])
+}
+
+enum DiningPaymentStatus {
+  PENDIENTE
+  APROBADO
+  RECHAZADO
+  CANCELADO
+}
+
+model DiningReservation {
+  id            String                  @id @default(uuid())
+  tenantId      String?
+  tenant        Tenant?                 @relation(fields: [tenantId], references: [id])
+  startsAt      DateTime
+  durationMin   Int                     @default(90)
+  partySize     Int
+  customerName  String
+  customerPhone String?
+  customerEmail String?
+  notes         String?
+  tableId       String?
+  table         DiningTable?            @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  status        DiningReservationStatus @default(CONFIRMADA)
+  source        String                  @default("INTERNO")
+  publicToken   String?                 @unique
+  orderId       String?
+  order         DiningOrder?            @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  createdById   String?
+  createdBy     User?                   @relation("DiningReservationCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+
+  @@index([tenantId, startsAt])
+  @@index([tableId])
+}
+
+enum DiningReservationStatus {
+  PENDIENTE
+  CONFIRMADA
+  SENTADA
+  CANCELADA
+  NO_VINO
+}
+
+// Regla de precio por horario/dia/canal (happy hour, recargo delivery...).
+// adjustPct: -20 = 20% off, 10 = 10% de recargo. Listas vacias = todos.
+model DiningPriceRule {
+  id          String   @id @default(uuid())
+  tenantId    String?
+  tenant      Tenant?  @relation(fields: [tenantId], references: [id])
+  name        String
+  isActive    Boolean  @default(true)
+  adjustPct   Float
+  channels    String[] @default([])
+  weekdays    Int[]    @default([])
+  fromTime    String?
+  toTime      String?
+  categoryIds String[] @default([])
+  productIds  String[] @default([])
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
+enum DiningOrderSource {
+  SALON
+  QR
+  ONLINE
+  PEDIDOSYA
+  RAPPI
+  OTRA_APP
+}
+
+enum DiningOnlineState {
+  PENDIENTE_PAGO
+  PENDIENTE_CONFIRMACION
+  CONFIRMADO
+  RECHAZADO
 }

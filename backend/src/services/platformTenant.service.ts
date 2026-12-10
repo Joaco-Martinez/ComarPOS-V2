@@ -588,6 +588,27 @@ export const platformTenantService = {
         await tx.alert.deleteMany({ where: { product: { tenantId: id } } });
         await tx.productStats.deleteMany({ where: { product: { tenantId: id } } });
 
+        // ComarPOS Gastro: referencian Product/Sale/User/BusinessLocation sin
+        // cascade. DiningOrderItem cascadea de DiningOrder; MenuSection e
+        // items cascadean de MenuSite.
+        await tx.diningReservation.deleteMany({ where: { tenantId: id } });
+        await tx.diningPayment.deleteMany({ where: { tenantId: id } });
+        await tx.tableRequest.deleteMany({ where: { tenantId: id } });
+        await tx.diningOrder.deleteMany({ where: { tenantId: id } });
+        await tx.kitchenDisplay.deleteMany({ where: { tenantId: id } });
+        await tx.kitchenStation.deleteMany({ where: { tenantId: id } });
+        await tx.diningTable.deleteMany({ where: { tenantId: id } });
+        await tx.diningArea.deleteMany({ where: { tenantId: id } });
+        await tx.menuSite.deleteMany({ where: { tenantId: id } });
+        await tx.menuSection.deleteMany({ where: { tenantId: id } });
+        await tx.gastroProductFlag.deleteMany({ where: { tenantId: id } });
+        await tx.productModifierGroup.deleteMany({ where: { tenantId: id } });
+        await tx.menuModifierOption.deleteMany({ where: { tenantId: id } });
+        await tx.menuModifierGroup.deleteMany({ where: { tenantId: id } });
+        await tx.diningPriceRule.deleteMany({ where: { tenantId: id } });
+        await tx.gastroStaffProfile.deleteMany({ where: { tenantId: id } });
+        await tx.gastroSettings.deleteMany({ where: { tenantId: id } });
+
         await tx.productStock.deleteMany({ where: { tenantId: id } });
         await tx.pushToken.deleteMany({ where: { tenantId: id } });
 

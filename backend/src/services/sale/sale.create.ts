@@ -2,6 +2,7 @@
  * Creacion de una venta nueva (resolucion de precios, stock, pagos y deuda).
  * Extraido de sale.service.ts (doc seccion 4.1 - modularizacion).
  */
+import { currentStockPolicy } from "./stockPolicy";
 import prisma from "../../prisma";
 import { DeliveryMethod, DeliveryStatus, SaleStatus, SaleUnit } from "@prisma/client";
 import { CreateSaleInput, ClientMini, DELIVERY_SKU } from "./sale.types";
@@ -380,5 +381,7 @@ export async function create(data: CreateSaleInput) {
     // Lo que se desconto de ubicaciones de respaldo (Configuracion > Stock),
     // para que el POS avise en el momento. Vacio si alcanzo con la de la venta.
     stockFallbacks,
+    // Solo con override de ComarPOS Gastro (stockPolicy.ts): lo que se vendio sin stock.
+    stockShortages: currentStockPolicy()?.shortages ?? [],
   };
 }

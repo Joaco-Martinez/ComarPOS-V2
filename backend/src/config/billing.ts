@@ -63,6 +63,7 @@ export type PlanFeatureKey =
   | "empresa"
   | "printbox"
   | "hoteleria"
+  | "gastronomia"
   | "tiendaOnline";
 
 export const FEATURE_LABELS: Record<PlanFeatureKey, string> = {
@@ -98,6 +99,8 @@ export const FEATURE_LABELS: Record<PlanFeatureKey, string> = {
   empresa: "Empresa",
   printbox: "PrintBox",
   hoteleria: "Hotelería",
+  // Acceso a ComarPOS Gastro (app aparte, misma DB -- ver B:\ComarPOS-Gastro).
+  gastronomia: "Gastronomía (ComarPOS Gastro)",
   tiendaOnline: "Tienda Online",
 };
 
@@ -162,6 +165,7 @@ export const PLANS: Plan[] = [
       // se termino de construir, doc "tienda online por tenant" fase 4) --
       // prenderla es una decision de lanzamiento, no del codigo.
       hoteleria: false,
+      gastronomia: false,
       tiendaOnline: false,
     },
   },
@@ -174,7 +178,7 @@ export const PLANS: Plan[] = [
     tagline: "El más elegido: todo lo que necesita un negocio en crecimiento.",
     highlighted: true,
     limits: { maxBusinessLocations: 3, maxProducts: null, maxUsers: null },
-    features: { ...ALL_FEATURES_ON, hoteleria: false, tiendaOnline: false },
+    features: { ...ALL_FEATURES_ON, hoteleria: false, gastronomia: false, tiendaOnline: false },
   },
   {
     id: "multisucursal",
@@ -185,7 +189,7 @@ export const PLANS: Plan[] = [
     tagline: "Para cadenas y negocios con varias sucursales.",
     highlighted: false,
     limits: { maxBusinessLocations: null, maxProducts: null, maxUsers: null },
-    features: { ...ALL_FEATURES_ON, hoteleria: false, tiendaOnline: false },
+    features: { ...ALL_FEATURES_ON, hoteleria: false, gastronomia: false, tiendaOnline: false },
   },
 ];
 

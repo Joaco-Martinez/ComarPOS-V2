@@ -855,7 +855,7 @@ export type PlanFeatureKey =
   | 'caja' | 'servicios' | 'remitos' | 'facturacion' | 'devoluciones' | 'compras' | 'ordenesCompra' | 'proveedores'
   | 'conteoStock' | 'finanzas' | 'gastosRecurrentes' | 'tipoCambio' | 'cuentasCorrientes' | 'reportes'
   | 'objetivosVentas' | 'promociones' | 'fidelidad' | 'usuarios' | 'auditoria' | 'sucursales'
-  | 'arca' | 'empresa' | 'printbox' | 'hoteleria' | 'tiendaOnline';
+  | 'arca' | 'empresa' | 'printbox' | 'hoteleria' | 'gastronomia' | 'tiendaOnline';
 
 export interface BillingPlan {
   id: string;

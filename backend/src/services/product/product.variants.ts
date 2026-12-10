@@ -346,6 +346,8 @@ async function hasHistory(tx: Tx, productId: string) {
     tx.remitoItem.count({ where }),
     tx.repairOrderItem.count({ where }),
     tx.boxContent.count({ where }),
+    // ComarPOS Gastro: pedidos de mesa (aun sin cobrar) que la referencian.
+    tx.diningOrderItem.count({ where }),
     tx.productComponent.count({ where: { componentId: productId } }),
     tx.productStock.count({ where: { productId, OR: [{ quantity: { gt: 0 } }, { quantityKg: { gt: 0 } }] } }),
   ]);

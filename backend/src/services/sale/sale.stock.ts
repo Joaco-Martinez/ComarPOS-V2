@@ -4,6 +4,7 @@
  * fijo Location.LOCAL/DEPOSITO, ver doc de migracion "ubicaciones de stock
  * dinamicas". Extraidas de sale.service.ts (doc seccion 4.1 - modularizacion).
  */
+import { currentStockPolicy, recordStockShortage } from "./stockPolicy";
 import prisma from "../../prisma";
 import { MovementType, SaleUnit, ProductType, NotificationType } from "@prisma/client";
 import alertService from "../alert.service";
@@ -243,6 +244,20 @@ async function allocateStockLines(tx: any, stockLines: StockLine[], stockLocatio
     const where = fallbackLocations.length > 0
       ? `"${location.name}" ni en el stock de respaldo`
       : `"${location.name}"`;
+
+    // ComarPOS Gastro (ver stockPolicy.ts): lo que falta se descuenta igual de
+    // la ubicacion de la venta (queda negativo) y se informa, en vez de rechazar.
+    if ((pendingUnits > 0 || pendingKg > 1e-9) && currentStockPolicy()?.allowNegative) {
+      allocations.push({ line, locationId: location.id, quantity: Math.max(0, pendingUnits), quantityKg: pendingKg > 1e-9 ? pendingKg : 0, isFallback: false });
+      recordStockShortage({
+        productId: line.productId,
+        productName: product.name,
+        locationName: location.name,
+        missing: Math.max(0, pendingUnits),
+        missingKg: pendingKg > 1e-9 ? pendingKg : 0,
+      });
+      continue;
+    }
 
     if (pendingUnits > 0) {
       throw new Error(

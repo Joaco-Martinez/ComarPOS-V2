@@ -57,6 +57,7 @@ import loyaltyRoutes from "./routes/loyalty.routes";
 import returnRoutes from "./routes/return.routes";
 import exportRoutes from "./routes/export.routes";
 import tenantLogoRoutes from "./routes/tenantLogo.routes";
+import gastroBridgeRoutes from "./routes/gastroBridge.routes";
 import tenantRoutes from "./routes/tenant.routes";
 import printboxRoutes from "./routes/printbox.routes";
 import platformAdminRoutes from "./routes/platformAdmin.routes";
@@ -244,6 +245,8 @@ app.use("/exports", exportRoutes);
 app.use("/uploads", tenantLogoRoutes);
 app.use("/tenant", tenantRoutes);
 app.use("/printbox", printboxRoutes);
+// Puente servidor-a-servidor para ComarPOS Gastro (MP del tenant, comandas a PrintBox).
+app.use("/gastro-bridge", gastroBridgeRoutes);
 app.use("/platform-admin", platformAdminRoutes);
 app.use("/trial-signup", trialSignupRoutes);
 app.use("/business-presets", businessPresetRoutes);
