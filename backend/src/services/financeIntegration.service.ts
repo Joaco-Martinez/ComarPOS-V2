@@ -8,6 +8,7 @@ import prisma from "../prisma";
 import { planFeatureConfigService } from "./planFeatureConfig.service";
 import { getMonthlyPrice } from "./billing/billing.service";
 import { getEffectivePrice } from "../config/billing";
+import { platformTenantService } from "./platformTenant.service";
 
 const MONTHS_BACK = 12;
 
@@ -105,5 +106,87 @@ export const financeIntegrationService = {
     }
 
     return { generatedAt: new Date(), tenants: result };
+  },
+
+  /**
+   * Transferencias que informaron los negocios y todavia nadie reviso, para
+   * aprobarlas/rechazarlas desde la pagina de cobros de mensualidades. Sin
+   * cache: es una lista de trabajo, tiene que estar al dia.
+   */
+  async listPendingTransfers() {
+    const reports = await prisma.tenantTransferReport.findMany({
+      where: { status: "PENDING" },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        amount: true,
+        reference: true,
+        payerName: true,
+        note: true,
+        planId: true,
+        createdAt: true,
+        tenant: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            subscriptionStatus: true,
+            isActive: true,
+            paidUntil: true,
+            planId: true,
+            customMonthlyPrice: true,
+          },
+        },
+      },
+    });
+
+    const planCache = new Map<string, Awaited<ReturnType<typeof planFeatureConfigService.getEffectivePlan>>>();
+    async function plan(planId: string) {
+      if (!planCache.has(planId)) planCache.set(planId, await planFeatureConfigService.getEffectivePlan(planId));
+      return planCache.get(planId)!;
+    }
+
+    const result = [];
+    for (const r of reports) {
+      const reportPlan = await plan(r.planId);
+      const { customMonthlyPrice: _c, ...tenant } = r.tenant;
+      result.push({
+        id: r.id,
+        amount: r.amount,
+        reference: r.reference,
+        payerName: r.payerName,
+        note: r.note,
+        planId: r.planId,
+        planName: reportPlan.name,
+        // Lo que tendria que haber pagado por el plan que eligio al informar
+        // (precio especial del negocio si tiene, si no el del plan)
+        expectedAmount: r.tenant.customMonthlyPrice ?? getEffectivePrice(reportPlan),
+        createdAt: r.createdAt,
+        tenant,
+      });
+    }
+    return { generatedAt: new Date(), transfers: result };
+  },
+
+  /**
+   * Aprobar/rechazar desde mensualidades: misma logica que el boton del panel
+   * de super-admin (un mes mas de servicio, ACTIVE, se levanta la suspension;
+   * o rechazo con motivo que el negocio ve en /suscripcion). Devuelve solo el
+   * estado resultante, sin datos de usuarios.
+   */
+  async reviewTransfer(reportId: string, data: { approve: boolean; note?: string }) {
+    const report = await prisma.tenantTransferReport.findUnique({
+      where: { id: reportId },
+      select: { tenantId: true },
+    });
+    if (!report) throw Object.assign(new Error("Transferencia no encontrada"), { status: 404 });
+
+    await platformTenantService.reviewTransferReport(report.tenantId, reportId, data, undefined, "desde mensualidades");
+
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: report.tenantId },
+      select: { id: true, name: true, subscriptionStatus: true, paidUntil: true },
+    });
+    return { id: reportId, status: data.approve ? "APPROVED" : "REJECTED", tenant };
   },
 };

@@ -194,7 +194,10 @@ export const platformTenantService = {
     tenantId: string,
     reportId: string,
     data: { approve: boolean; note?: string },
-    platformAdminId?: string
+    platformAdminId?: string,
+    // Desde donde se reviso, para el historial interno (ej. "desde
+    // mensualidades"). No se le muestra al negocio.
+    via?: string
   ) {
     const report = await prisma.tenantTransferReport.findFirst({ where: { id: reportId, tenantId } });
     if (!report) throw Object.assign(new Error("Transferencia no encontrada"), { status: 404 });
@@ -219,7 +222,7 @@ export const platformTenantService = {
             platformAdminId: platformAdminId ?? undefined,
             previousStatus: tenant.subscriptionStatus,
             newStatus: tenant.subscriptionStatus,
-            note: `Transferencia rechazada (op. ${report.reference})${reviewNote ? `: ${reviewNote}` : "."}`,
+            note: `Transferencia rechazada (op. ${report.reference})${via ? ` ${via}` : ""}${reviewNote ? `: ${reviewNote}` : "."}`,
           },
         }),
       ]);
@@ -247,7 +250,7 @@ export const platformTenantService = {
           platformAdminId: platformAdminId ?? undefined,
           previousStatus: tenant.subscriptionStatus,
           newStatus: "ACTIVE",
-          note: `Transferencia confirmada (op. ${report.reference}, $${report.amount.toLocaleString("es-AR")}).${reviewNote ? ` ${reviewNote}` : ""}`,
+          note: `Transferencia confirmada (op. ${report.reference}, $${report.amount.toLocaleString("es-AR")})${via ? ` ${via}` : ""}.${reviewNote ? ` ${reviewNote}` : ""}`,
           paidUntil,
         },
       }),

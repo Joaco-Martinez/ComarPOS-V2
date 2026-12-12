@@ -49,6 +49,30 @@ router.get("/integration/finance", integrationKeyMiddleware, async (_req, res, n
   }
 });
 
+// Transferencias pendientes de los negocios, para aprobarlas/rechazarlas desde
+// la pagina de cobros de mensualidades (misma clave de integracion).
+router.get("/integration/transfer-reports", integrationKeyMiddleware, async (_req, res, next) => {
+  try {
+    res.json(await financeIntegrationService.listPendingTransfers());
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/integration/transfer-reports/:reportId/review", integrationKeyMiddleware, async (req, res, next) => {
+  try {
+    const note = typeof req.body?.note === "string" ? req.body.note.slice(0, 500) : undefined;
+    res.json(
+      await financeIntegrationService.reviewTransfer(String(req.params.reportId), {
+        approve: req.body?.approve === true,
+        note,
+      })
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post("/auth/login", loginRateLimiter, platformAdminController.login);
 router.post("/auth/logout", platformAdminController.logout);
 router.get("/auth/me", platformAuthMiddleware, platformAdminController.me);
