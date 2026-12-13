@@ -4,6 +4,7 @@ import LegalLayout, { H2, P, Ul, Mail } from '@/components/legal/LegalLayout';
 export const metadata: Metadata = {
   title: 'Términos y condiciones',
   description: 'Condiciones de uso del servicio ComarPOS.',
+  alternates: { canonical: '/terminos' },
 };
 
 export default function TerminosPage() {

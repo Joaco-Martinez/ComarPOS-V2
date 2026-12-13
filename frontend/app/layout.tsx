@@ -30,7 +30,11 @@ export const metadata: Metadata = {
     title: 'ComarPOS',
   },
   robots: { index: true, follow: true },
-  alternates: { canonical: '/' },
+  // Sin `alternates.canonical` acá a propósito: Next hereda la metadata del
+  // layout en toda página que no defina la suya, y un canonical '/' en el
+  // root hacía que /terminos, /prueba-gratis, etc. le dijeran a Google "soy
+  // un duplicado de la home" (Search Console: "Página alternativa con
+  // etiqueta canónica adecuada"). Cada página indexable declara el suyo.
   openGraph: {
     type: 'website',
     locale: 'es_AR',
