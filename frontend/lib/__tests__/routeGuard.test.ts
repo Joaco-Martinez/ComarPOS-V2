@@ -11,7 +11,7 @@ describe('isResolvableAppPath', () => {
   });
 
   it('resolves known single-level static pages', () => {
-    for (const p of ['/login', '/app', '/instalar', '/prueba-gratis', '/suscripcion', '/terminos', '/privacidad', '/arrepentimiento', '/about', '/contact', '/privacy']) {
+    for (const p of ['/login', '/app', '/instalar', '/prueba-gratis', '/verificar-email', '/suscripcion', '/terminos', '/privacidad', '/arrepentimiento', '/about', '/contact', '/privacy']) {
       expect(isResolvableAppPath(p)).toBe(true);
     }
   });

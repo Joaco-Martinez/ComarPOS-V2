@@ -6,9 +6,12 @@ import { useAuthStore } from '@/store/auth';
 import { usePlatformAuthStore } from '@/store/platformAuth';
 import { getLandingHref } from '@/lib/landing';
 import { Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import Link from 'next/link';
+import api from '@/lib/api';
+import GoogleSignInButton, { isGoogleSignInEnabled } from '@/components/GoogleSignInButton';
 
 export default function LoginPage() {
-  const { user, loading: sessionLoading, me, login } = useAuthStore();
+  const { user, loading: sessionLoading, me, login, setUser } = useAuthStore();
   const { login: platformLogin } = usePlatformAuthStore();
   const router = useRouter();
 
@@ -17,6 +20,11 @@ export default function LoginPage() {
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  // Alta self-service sin confirmar el mail (backend: 403 EMAIL_NOT_VERIFIED).
+  const [unverifiedEmail, setUnverifiedEmail] = useState('');
+  const [resendState, setResendState] = useState<'idle' | 'sending' | 'sent'>('idle');
+  // Ingreso con Google de un email sin cuenta (404 GOOGLE_ACCOUNT_NOT_FOUND).
+  const [googleNoAccount, setGoogleNoAccount] = useState(false);
 
   // Si ya hay sesión activa, redirigir al POS
   useEffect(() => {
@@ -39,6 +47,9 @@ export default function LoginPage() {
 
     setLoading(true);
     setError('');
+    setUnverifiedEmail('');
+    setGoogleNoAccount(false);
+    setResendState('idle');
 
     try {
       const loggedInUser = await login(email.trim(), password);
@@ -51,7 +62,12 @@ export default function LoginPage() {
       }
 
       router.replace(await getLandingHref(loggedInUser));
-    } catch {
+    } catch (err: any) {
+      if (err?.response?.data?.code === 'EMAIL_NOT_VERIFIED') {
+        setUnverifiedEmail(err.response.data.details?.email ?? email.trim().toLowerCase());
+        setError(err.response.data.message);
+        return;
+      }
       // No es un usuario de negocio (User) - antes de mostrar el error,
       // probamos si es la cuenta de super-admin de la plataforma
       // (PlatformAdmin, login completamente aparte, ver store/platformAuth.ts)
@@ -64,6 +80,45 @@ export default function LoginPage() {
       }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleGoogle = async (credential: string) => {
+    setLoading(true);
+    setError('');
+    setUnverifiedEmail('');
+    setGoogleNoAccount(false);
+    try {
+      const { data } = await api.post('/auth/google', { credential });
+      const loggedInUser = data.content ?? data;
+      setUser(loggedInUser);
+      if (!loggedInUser.tenantSlug) {
+        setError('Tu usuario no tiene un negocio asignado. Contactá a soporte.');
+        return;
+      }
+      router.replace(await getLandingHref(loggedInUser));
+    } catch (err: any) {
+      const code = err?.response?.data?.code;
+      if (code === 'GOOGLE_ACCOUNT_NOT_FOUND') {
+        setGoogleNoAccount(true);
+        setError(`No hay una cuenta de ComarPOS con ${err.response.data.details?.email ?? 'ese email'}.`);
+      } else {
+        setError(err?.response?.data?.message ?? 'No pudimos ingresar con Google. Probá de nuevo.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResend = async () => {
+    if (!unverifiedEmail || resendState === 'sending') return;
+    setResendState('sending');
+    try {
+      await api.post('/auth/resend-verification', { email: unverifiedEmail });
+      setResendState('sent');
+    } catch (err: any) {
+      setResendState('idle');
+      setError(err?.response?.data?.message ?? 'No pudimos reenviar el mail. Probá en un rato.');
     }
   };
 
@@ -234,7 +289,41 @@ export default function LoginPage() {
               }}
             >
               {error}
+              {unverifiedEmail && (
+                <div style={{ marginTop: 8 }}>
+                  {resendState === 'sent' ? (
+                    <span style={{ color: 'var(--success)' }}>Listo, te reenviamos el mail a {unverifiedEmail}.</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleResend}
+                      disabled={resendState === 'sending'}
+                      style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', fontWeight: 600, cursor: 'pointer', fontSize: 13 }}
+                    >
+                      {resendState === 'sending' ? 'Reenviando…' : 'Reenviar mail de confirmación'}
+                    </button>
+                  )}
+                </div>
+              )}
+              {googleNoAccount && (
+                <div style={{ marginTop: 8 }}>
+                  <Link href="/prueba-gratis" style={{ color: 'var(--accent)', fontWeight: 600 }}>
+                    Crear mi cuenta gratis
+                  </Link>
+                </div>
+              )}
             </div>
+          )}
+
+          {isGoogleSignInEnabled && (
+            <>
+              <GoogleSignInButton onCredential={handleGoogle} text="signin_with" disabled={loading} />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '18px 0', color: 'var(--text3)', fontSize: 11.5 }}>
+                <div style={{ flex: 1, height: 1, background: 'var(--border2)' }} />
+                o con tu email
+                <div style={{ flex: 1, height: 1, background: 'var(--border2)' }} />
+              </div>
+            </>
           )}
 
           <form onSubmit={handleSubmit}>

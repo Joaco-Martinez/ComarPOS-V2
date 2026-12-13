@@ -137,7 +137,9 @@ export function proxy(req: NextRequest) {
   const isInstallGuide = pathname === '/instalar';
   // Alta de cuenta (prueba gratis / suscripción directa) y landings por
   // rubro (/para/<slug>) - son parte del sitio de marketing, públicas.
-  const isSignup = pathname === '/prueba-gratis';
+  // /verificar-email: destino del link del mail de confirmacion de cuenta,
+  // se abre sin sesion (la deja iniciada el propio endpoint).
+  const isSignup = pathname === '/prueba-gratis' || pathname === '/verificar-email';
   const isVerticalLanding = pathname.startsWith('/para/');
   // Presupuesto de una orden de servicio (/presupuesto/<token>): se lo
   // mandamos por WhatsApp/email a un cliente que todavia no tiene cuenta,

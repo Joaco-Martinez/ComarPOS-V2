@@ -15,6 +15,9 @@ import { PLANS, DEFAULT_PLAN_ID } from "../config/billing";
 import { LEGACY_CATEGORY_ACCOUNTS } from "../utils/legacyFinanceCategories";
 import { businessPresetService, type BusinessPresetSelection } from "./businessPreset.service";
 import { priceListService } from "./priceList.service";
+import { verifyGoogleCredential } from "./googleAuth.service";
+import { emailVerificationService, newVerificationToken } from "./emailVerification.service";
+import crypto from "crypto";
 
 export const TRIAL_DAYS = 7;
 
@@ -60,11 +63,23 @@ export const trialSignupService = {
     // el propio visitante de la landing - deja un TenantPaymentLog con quien
     // la creó, mismo patron que platformTenant.service.ts#createTenant.
     createdByPlatformAdminId?: string;
+    // Alta con Google (ID token del boton de Google, ver
+    // googleAuth.service.ts): reemplaza email+contraseña. El email sale del
+    // token (ya verificado por Google), asi que no hace falta mandar mail de
+    // confirmacion.
+    googleCredential?: string;
+    // "direct" = suscribirse ya: el link del mail de confirmacion lleva
+    // al checkout de Mercado Pago en vez de al panel.
+    mode?: "trial" | "direct";
   }) {
+    const google = data.googleCredential ? await verifyGoogleCredential(data.googleCredential) : null;
+
     const businessName = String(data.businessName || "").trim();
-    const adminName = String(data.adminName || "").trim();
-    const adminEmail = String(data.adminEmail || "").trim().toLowerCase();
-    const adminPassword = String(data.adminPassword || "");
+    const adminName = String(data.adminName || "").trim() || google?.name || "";
+    const adminEmail = google ? google.email : String(data.adminEmail || "").trim().toLowerCase();
+    // Con Google no hay contraseña propia: se guarda un hash de bytes al
+    // azar (la columna es obligatoria) y se entra siempre con Google.
+    const adminPassword = google ? crypto.randomBytes(32).toString("hex") : String(data.adminPassword || "");
     const phone = String(data.phone || "").trim();
     const businessType = data.businessType && businessPresetService.getBySlug(data.businessType)
       ? data.businessType
@@ -87,6 +102,19 @@ export const trialSignupService = {
 
     const slug = await uniqueSlug(businessName);
     const passwordHash = await bcrypt.hash(adminPassword, 10);
+
+    // Confirmacion de email (ver emailVerification.service.ts): solo para el
+    // alta con email+contraseña que hace el propio visitante. Con Google el
+    // email ya viene verificado, y una demo creada desde platform-admin la
+    // da de alta un super-admin. En desarrollo sin credenciales de Gmail se
+    // saltea (no habria forma de recibir el mail).
+    const mailConfigured = Boolean(process.env.GMAIL_USER && process.env.GMAIL_PASS);
+    const skipVerificationInDev = !mailConfigured && process.env.NODE_ENV !== "production";
+    if (skipVerificationInDev && !google && !data.createdByPlatformAdminId) {
+      console.warn("⚠️ GMAIL_USER/GMAIL_PASS no configurados: el alta queda con el email confirmado sin mandar mail (solo fuera de producción).");
+    }
+    const requiresEmailVerification = !google && !data.createdByPlatformAdminId && !skipVerificationInDev;
+    const verification = requiresEmailVerification ? newVerificationToken() : null;
     const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
 
     const result = await prisma.$transaction(async (tx) => {
@@ -112,6 +140,9 @@ export const trialSignupService = {
           isActive: true,
           mustChangePassword: false,
           tenantId: tenant.id,
+          emailVerified: !requiresEmailVerification,
+          emailVerificationToken: verification?.tokenHash ?? null,
+          emailVerificationExpires: verification?.expires ?? null,
         },
       });
 
@@ -211,6 +242,20 @@ export const trialSignupService = {
       await priceListService.syncDefaultPriceListItem(result.tenant.id, product);
     }
 
-    return result;
+    // Mail de confirmacion fuera de la transaccion: si falla (Gmail caido),
+    // la cuenta igual queda creada y se puede pedir otro desde el login
+    // ("Reenviar mail"). sendForUser regenera el token, asi el del mail es
+    // el unico valido.
+    let emailSent = false;
+    if (requiresEmailVerification) {
+      try {
+        await emailVerificationService.sendForUser(result.admin.id, data.mode);
+        emailSent = true;
+      } catch (err) {
+        console.error("No se pudo mandar el mail de confirmación del alta:", err);
+      }
+    }
+
+    return { ...result, requiresEmailVerification, emailSent };
   },
 };

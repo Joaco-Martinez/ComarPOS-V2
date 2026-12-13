@@ -6,6 +6,9 @@ import { CategoryClient, Role } from "@prisma/client";
 import { tenantScope } from "../utils/tenantScope";
 import { issueCsrfCookie, clearCsrfCookie } from "../middleware/csrf";
 import { resolveTenantAccess, listUserTenants, invalidateTenantAccess } from "./tenantAccess.service";
+import { AppError } from "../utils/asyncHandler";
+import { verifyGoogleCredential } from "./googleAuth.service";
+import { emailVerificationService } from "./emailVerification.service";
 
 const isProd = process.env.NODE_ENV === "production";
 // JWT_SECRET ya se valida (>=64 chars, sin fallback) al boot en src/index.ts
@@ -109,6 +112,36 @@ function setAuthCookies(res: Response, cleanUser: any, token: string) {
   issueCsrfCookie(res);
 }
 
+/**
+ * Arranca la sesion de un usuario ya autenticado (password, Google o link de
+ * confirmacion de email): cookies + JWT. Contador con varios negocios: vuelve
+ * al ultimo en el que estuvo, si todavia tiene acceso; si no (o nunca
+ * cambio), a su negocio de base.
+ */
+async function startSession(user: any, res: Response) {
+  // Auditoria de platform-admin (ver platformTenant.service.ts): no
+  // bloquea el login si falla.
+  prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }).catch(() => {});
+
+  const lastAccess =
+    user.lastActiveTenantId && user.lastActiveTenantId !== user.tenantId
+      ? await resolveTenantAccess(user.id, user.lastActiveTenantId)
+      : null;
+
+  if (lastAccess) {
+    const cleanUser = await loadSessionUser(user.id, lastAccess.tenantId);
+    setAuthCookies(res, cleanUser, signSession(user.id, lastAccess.role, lastAccess.tenantId, true));
+    return cleanUser;
+  }
+
+  const token = signSession(user.id, user.role, user.tenantId, false);
+  const cleanUser = sanitizeUser(user);
+
+  setAuthCookies(res, cleanUser, token);
+
+  return cleanUser;
+}
+
 export const authService = {
   async register(
     data: {
@@ -209,29 +242,76 @@ export const authService = {
     const isValid = await bcrypt.compare(password, user.password);
     if (!isValid) throw new Error("Credenciales inválidas");
 
-    // Auditoria de platform-admin (ver platformTenant.service.ts): no
-    // bloquea el login si falla.
-    prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }).catch(() => {});
-
-    // Contador con varios negocios: vuelve al ultimo en el que estuvo, si
-    // todavia tiene acceso; si no (o nunca cambio), a su negocio de base.
-    const lastAccess =
-      user.lastActiveTenantId && user.lastActiveTenantId !== user.tenantId
-        ? await resolveTenantAccess(user.id, user.lastActiveTenantId)
-        : null;
-
-    if (lastAccess) {
-      const cleanUser = await loadSessionUser(user.id, lastAccess.tenantId);
-      setAuthCookies(res, cleanUser, signSession(user.id, lastAccess.role, lastAccess.tenantId, true));
-      return cleanUser;
+    // Alta self-service sin confirmar el mail (ver
+    // emailVerification.service.ts). Se chequea recien despues de validar
+    // la contraseña, asi este codigo no sirve para averiguar que emails
+    // estan registrados.
+    if (user.emailVerified === false) {
+      throw new AppError(
+        "EMAIL_NOT_VERIFIED",
+        "Todavía no confirmaste tu email. Revisá tu casilla (y la carpeta de spam) y abrí el link que te mandamos.",
+        403,
+        { email: user.email }
+      );
     }
 
-    const token = signSession(user.id, user.role, user.tenantId, false);
-    const cleanUser = sanitizeUser(user);
+    return startSession(user, res);
+  },
 
-    setAuthCookies(res, cleanUser, token);
+  /**
+   * Ingreso con Google (ver googleAuth.service.ts). Google ya verifico el
+   * email, asi que si la cuenta existe entra directo (y si estaba pendiente
+   * de confirmar el mail, queda confirmada). Si no existe: 404
+   * GOOGLE_ACCOUNT_NOT_FOUND con email/nombre, para que el frontend ofrezca
+   * crear la cuenta en /prueba-gratis.
+   */
+  async loginWithGoogle(credential: string, res: Response) {
+    const google = await verifyGoogleCredential(credential);
 
-    return cleanUser;
+    let user = await prisma.user.findUnique({
+      where: { email: google.email },
+      include: { client: true, tenant: { select: { slug: true, name: true } } },
+    });
+
+    if (!user) {
+      throw new AppError(
+        "GOOGLE_ACCOUNT_NOT_FOUND",
+        "No hay una cuenta de ComarPOS con ese email de Google.",
+        404,
+        { email: google.email, name: google.name }
+      );
+    }
+
+    if (user.isActive === false) throw new AppError("USER_DISABLED", "Usuario deshabilitado", 403);
+
+    if (user.emailVerified === false) {
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: { emailVerified: true, emailVerificationToken: null, emailVerificationExpires: null },
+        include: { client: true, tenant: { select: { slug: true, name: true } } },
+      });
+    }
+
+    return startSession(user, res);
+  },
+
+  /** Confirma el email con el token del mail y deja la sesion iniciada. */
+  async verifyEmail(token: string, res: Response) {
+    const userId = await emailVerificationService.verify(token);
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: { client: true, tenant: { select: { slug: true, name: true } } },
+    });
+    if (!user) throw new Error("Usuario no encontrado");
+    if (user.isActive === false) throw new AppError("USER_DISABLED", "Usuario deshabilitado", 403);
+
+    return startSession(user, res);
+  },
+
+  async resendVerification(email: string) {
+    await emailVerificationService.resend(email);
+    return { message: "Si la cuenta existe y no está confirmada, te reenviamos el mail." };
   },
 
   /**

@@ -6,7 +6,8 @@ import Link from 'next/link';
 import api from '@/lib/api';
 import { useAuthStore } from '@/store/auth';
 import { getLandingHref } from '@/lib/landing';
-import { CheckCircle2, ChevronDown, ChevronUp, CreditCard, Eye, EyeOff, Rocket } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp, CreditCard, Eye, EyeOff, MailCheck, Rocket } from 'lucide-react';
+import GoogleSignInButton, { decodeGoogleCredential, isGoogleSignInEnabled } from '@/components/GoogleSignInButton';
 
 const emptyForm = {
   businessName: '',
@@ -43,6 +44,14 @@ export default function PruebaGratisPage() {
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  // Alta con Google: el ID token reemplaza email+contraseña (el backend lo
+  // valida y no hace falta confirmar el mail).
+  const [googleCredential, setGoogleCredential] = useState('');
+  // Alta con email+contraseña: la cuenta queda creada pero hay que
+  // confirmar el mail antes de entrar (pantalla "revisá tu mail").
+  const [sentTo, setSentTo] = useState('');
+  const [emailSent, setEmailSent] = useState(true);
+  const [resendState, setResendState] = useState<'idle' | 'sending' | 'sent'>('idle');
 
   // Wizard "que configuren el sistema segun el rubro" (tipo Treinta): al
   // elegir un rubro se sugieren categorias/productos de ejemplo (ver
@@ -115,7 +124,37 @@ export default function PruebaGratisPage() {
     form.adminName.trim() &&
     form.adminEmail.trim() &&
     form.phone.trim() &&
-    form.adminPassword.trim().length >= 6;
+    (googleCredential || form.adminPassword.trim().length >= 6);
+
+  const handleGoogle = (credential: string) => {
+    const info = decodeGoogleCredential(credential);
+    setGoogleCredential(credential);
+    setError('');
+    setForm((p) => ({
+      ...p,
+      adminEmail: info.email ?? p.adminEmail,
+      adminName: p.adminName.trim() ? p.adminName : info.name ?? p.adminName,
+      adminPassword: '',
+    }));
+  };
+
+  const clearGoogle = () => {
+    setGoogleCredential('');
+    setForm((p) => ({ ...p, adminEmail: '' }));
+  };
+
+  const handleResend = async () => {
+    if (!sentTo || resendState === 'sending') return;
+    setResendState('sending');
+    try {
+      await api.post('/auth/resend-verification', { email: sentTo });
+      setResendState('sent');
+      setEmailSent(true);
+    } catch (err: any) {
+      setResendState('idle');
+      setError(err?.response?.data?.message ?? 'No pudimos reenviar el mail. Probá en un rato.');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -133,13 +172,35 @@ export default function PruebaGratisPage() {
           }
         : undefined;
 
-      await api.post('/trial-signup', { ...form, planId, businessType: businessType || undefined, presetSelection });
-
-      const { data } = await api.post('/auth/login', {
-        email: form.adminEmail.trim().toLowerCase(),
-        password: form.adminPassword,
+      const { data: signupData } = await api.post('/trial-signup', {
+        ...form,
+        adminPassword: googleCredential ? undefined : form.adminPassword,
+        googleCredential: googleCredential || undefined,
+        mode,
+        planId,
+        businessType: businessType || undefined,
+        presetSelection,
       });
-      const user = data.content ?? data;
+      const signup = signupData.content ?? signupData;
+
+      // Alta con email+contraseña: hay que confirmar el mail antes de
+      // entrar - el link del mail deja la sesion iniciada (y, en modo
+      // "suscribirme ahora", lleva directo al checkout).
+      if (signup?.requiresEmailVerification) {
+        setSentTo(signup.email ?? form.adminEmail.trim().toLowerCase());
+        setEmailSent(signup.emailSent !== false);
+        return;
+      }
+
+      // Alta con Google: el backend ya dejó la sesión iniciada.
+      let user = signup?.user;
+      if (!user) {
+        const { data } = await api.post('/auth/login', {
+          email: form.adminEmail.trim().toLowerCase(),
+          password: form.adminPassword,
+        });
+        user = data.content ?? data;
+      }
       setUser(user);
 
       if (mode === 'trial') {
@@ -241,6 +302,30 @@ export default function PruebaGratisPage() {
               </div>
             )}
 
+            {sentTo ? (
+              <div style={{ textAlign: 'center', padding: '8px 0' }}>
+                <MailCheck size={36} style={{ color: 'var(--accent)', margin: '0 auto 12px' }} />
+                <h3 style={{ fontSize: 17, fontWeight: 800, marginBottom: 8 }}>Confirmá tu email</h3>
+                {emailSent ? (
+                  <p style={{ fontSize: 13, color: 'var(--text2)', lineHeight: 1.6, marginBottom: 16 }}>
+                    Tu cuenta ya está creada. Te mandamos un mail a <strong>{sentTo}</strong> con un link para
+                    confirmarla{mode === 'direct' ? ' y pasar al pago' : ''}. Revisá también la carpeta de spam.
+                  </p>
+                ) : (
+                  <p style={{ fontSize: 13, color: 'var(--text2)', lineHeight: 1.6, marginBottom: 16 }}>
+                    Tu cuenta ya está creada, pero no pudimos mandar el mail de confirmación a <strong>{sentTo}</strong>.
+                    Pedí que te lo reenviemos.
+                  </p>
+                )}
+                {resendState === 'sent' ? (
+                  <p style={{ fontSize: 12.5, color: 'var(--success)' }}>Listo, te lo reenviamos.</p>
+                ) : (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={handleResend} disabled={resendState === 'sending'}>
+                    {resendState === 'sending' ? 'Reenviando…' : 'Reenviar mail'}
+                  </button>
+                )}
+              </div>
+            ) : (
             <form onSubmit={handleSubmit}>
               <div className="form-group">
                 <label className="form-label">Nombre de tu negocio *</label>
@@ -307,18 +392,43 @@ export default function PruebaGratisPage() {
                 </div>
               )}
 
+              {isGoogleSignInEnabled && !googleCredential && (
+                <div style={{ marginBottom: 16 }}>
+                  <GoogleSignInButton onCredential={handleGoogle} text="signup_with" disabled={loading} />
+                  <p style={{ fontSize: 11.5, color: 'var(--text3)', textAlign: 'center', marginTop: 6 }}>
+                    o completá tu email y una contraseña
+                  </p>
+                </div>
+              )}
+
               <div className="form-group">
                 <label className="form-label">Tu nombre *</label>
                 <input value={form.adminName} onChange={f('adminName')} placeholder="Ej: José Pérez" disabled={loading} />
               </div>
               <div className="form-group">
                 <label className="form-label">Email *</label>
-                <input type="email" value={form.adminEmail} onChange={f('adminEmail')} placeholder="vos@tunegocio.com" disabled={loading} />
+                <input
+                  type="email"
+                  value={form.adminEmail}
+                  onChange={f('adminEmail')}
+                  placeholder="vos@tunegocio.com"
+                  disabled={loading}
+                  readOnly={Boolean(googleCredential)}
+                />
+                {googleCredential && (
+                  <p style={{ fontSize: 11.5, color: 'var(--text3)', marginTop: 4 }}>
+                    Vas a entrar con tu cuenta de Google.{' '}
+                    <button type="button" onClick={clearGoogle} disabled={loading} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', cursor: 'pointer', fontSize: 11.5 }}>
+                      Usar otro email
+                    </button>
+                  </p>
+                )}
               </div>
               <div className="form-group">
                 <label className="form-label">Teléfono *</label>
                 <input value={form.phone} onChange={f('phone')} placeholder="Ej: 351 123 4567" disabled={loading} />
               </div>
+              {!googleCredential && (
               <div className="form-group">
                 <label className="form-label">Contraseña *</label>
                 <div style={{ position: 'relative' }}>
@@ -340,6 +450,7 @@ export default function PruebaGratisPage() {
                   </button>
                 </div>
               </div>
+              )}
 
               <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: 6, gap: 8 }} disabled={!valid || loading}>
                 {loading ? (
@@ -353,6 +464,7 @@ export default function PruebaGratisPage() {
                 )}
               </button>
             </form>
+            )}
 
             <p style={{ textAlign: 'center', fontSize: 11.5, color: 'var(--text3)', marginTop: 14, lineHeight: 1.5 }}>
               Al crear tu cuenta aceptás los{' '}

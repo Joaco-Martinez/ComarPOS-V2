@@ -425,6 +425,14 @@ model User {
   passwordResetExpires       DateTime?
   passwordResetToken         String?                   @unique
   mustChangePassword         Boolean                   @default(false)
+  // Confirmacion de email del alta self-service (/trial-signup): el admin
+  // creado ahi arranca en false y no puede loguearse hasta abrir el link del
+  // mail (ver services/emailVerification.service.ts). Default true para que
+  // usuarios existentes y los creados por un admin no se vean afectados.
+  // El token se guarda hasheado (sha256), nunca en claro.
+  emailVerified              Boolean                   @default(true)
+  emailVerificationToken     String?                   @unique
+  emailVerificationExpires   DateTime?
   // Layout personal de accesos rapidos del mobile nav (BottomNav.tsx),
   // por usuario. null = sin personalizar, usa el orden default de
   // navConfig.ts (ver frontend/lib/quickAccess.ts#buildEffectiveNav).

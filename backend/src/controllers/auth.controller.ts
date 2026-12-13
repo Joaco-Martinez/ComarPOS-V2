@@ -41,6 +41,33 @@ export const authController = {
     }
   },
 
+  async loginWithGoogle(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await authService.loginWithGoogle(req.body?.credential, res);
+      res.json({ ok: true, content: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async verifyEmail(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await authService.verifyEmail(req.body?.token, res);
+      res.json({ ok: true, content: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async resendVerification(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await authService.resendVerification(req.body?.email);
+      res.json({ ok: true, content: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+
   async changePassword(req: Request, res: Response, next: NextFunction) {
     try {
       const userId = (req as any).user?.id;

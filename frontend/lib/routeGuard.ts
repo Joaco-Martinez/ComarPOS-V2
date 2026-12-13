@@ -11,7 +11,7 @@
 
 // Paginas de un solo nivel (app/<x>/page.tsx), sin sub-rutas propias.
 const NO_SUBROUTE_PAGES = new Set([
-  'app', 'login', 'instalar', 'prueba-gratis', 'suscripcion',
+  'app', 'login', 'instalar', 'prueba-gratis', 'verificar-email', 'suscripcion',
   'terminos', 'privacidad', 'arrepentimiento', 'about', 'contact', 'privacy',
 ]);
 

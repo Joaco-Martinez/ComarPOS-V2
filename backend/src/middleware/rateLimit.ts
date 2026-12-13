@@ -30,6 +30,21 @@ export const trialSignupRateLimiter = rateLimit({
   },
 });
 
+// Reenvio del mail de confirmacion de cuenta (POST /auth/resend-verification):
+// publico, manda un mail por request - tope bajo para que no sirva para
+// spamear una casilla.
+export const emailVerificationRateLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    ok: false,
+    code: "TOO_MANY_ATTEMPTS",
+    message: "Ya te mandamos varios mails. Esperá un rato antes de pedir otro.",
+  },
+});
+
 // Formularios publicos de la tienda (alta de cliente, olvide mi contraseña,
 // reseteo): sin tope se podian usar para mandar mails en masa a cualquier
 // direccion o probar tokens de reseteo de a miles.
