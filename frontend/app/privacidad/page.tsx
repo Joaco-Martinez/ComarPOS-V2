@@ -5,6 +5,7 @@ import PrivacyContent from '@/components/legal/PrivacyContent';
 export const metadata: Metadata = {
   title: 'Política de privacidad',
   description: 'Cómo ComarPOS recopila, usa y protege los datos de tu cuenta y de tu negocio.',
+  alternates: { canonical: '/privacidad' },
 };
 
 export default function PrivacidadPage() {
