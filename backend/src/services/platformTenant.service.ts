@@ -223,11 +223,19 @@ export const platformTenantService = {
           },
         }),
       ]);
+      // Sin la pendiente vuelve a aplicar el corte por vencimiento.
+      invalidateTenantCache(tenant.slug, tenant.id);
       return this.getTenantById(tenantId);
     }
 
+    // El mes nuevo arranca desde el vencimiento anterior o desde que
+    // informó la transferencia (lo que sea mas tarde) -- NO desde que se
+    // confirma: si se confirma dias despues, el negocio siguio usando el
+    // sistema igual en el medio (ver getTenantBlock, transferencia
+    // pendiente), asi que esos dias no se le regalan ni se le comen.
     const now = new Date();
-    const base = tenant.paidUntil && tenant.paidUntil > now ? tenant.paidUntil : now;
+    const base =
+      tenant.paidUntil && tenant.paidUntil > report.createdAt ? tenant.paidUntil : report.createdAt;
     const next = new Date(base);
     next.setMonth(next.getMonth() + 1);
     const paidUntil = endOfDayAR(next);

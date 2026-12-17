@@ -23,7 +23,31 @@ type TenantRecord = {
   subscriptionStatus: string;
   trialEndsAt: Date | null;
   paidUntil: Date | null;
+  // Tiene una transferencia informada todavia sin revisar (ver
+  // TenantTransferReport / billing.service.ts#reportTransfer). Mientras
+  // este en true no se le corta el servicio por vencimiento -- ver
+  // getTenantBlock.
+  hasPendingTransfer?: boolean;
 };
+
+const TENANT_SELECT = {
+  id: true,
+  slug: true,
+  name: true,
+  isActive: true,
+  subscriptionStatus: true,
+  trialEndsAt: true,
+  paidUntil: true,
+  transferReports: { where: { status: "PENDING" as const }, select: { id: true }, take: 1 },
+};
+
+function toTenantRecord(
+  t: (Omit<TenantRecord, "hasPendingTransfer"> & { transferReports: { id: string }[] }) | null
+): TenantRecord | null {
+  if (!t) return null;
+  const { transferReports, ...rest } = t;
+  return { ...rest, hasPendingTransfer: transferReports.length > 0 };
+}
 
 // "grupo-vj" (tenant original, epoca pre-multi-tenant) ya no existe en la
 // base - "demo-qwq" (tenant de demo "Demo1") es el fallback de codigo si
@@ -46,10 +70,7 @@ export async function resolveTenantBySlug(slug: string): Promise<TenantRecord | 
     return tenantCache.get(slug) ?? null;
   }
 
-  const tenant = await prisma.tenant.findUnique({
-    where: { slug },
-    select: { id: true, slug: true, name: true, isActive: true, subscriptionStatus: true, trialEndsAt: true, paidUntil: true },
-  });
+  const tenant = toTenantRecord(await prisma.tenant.findUnique({ where: { slug }, select: TENANT_SELECT }));
 
   tenantCache.set(slug, tenant);
   return tenant;
@@ -62,10 +83,7 @@ export async function resolveTenantById(id: string): Promise<TenantRecord | null
     return tenantByIdCache.get(id) ?? null;
   }
 
-  const tenant = await prisma.tenant.findUnique({
-    where: { id },
-    select: { id: true, slug: true, name: true, isActive: true, subscriptionStatus: true, trialEndsAt: true, paidUntil: true },
-  });
+  const tenant = toTenantRecord(await prisma.tenant.findUnique({ where: { id }, select: TENANT_SELECT }));
 
   tenantByIdCache.set(id, tenant);
   return tenant;
@@ -134,14 +152,25 @@ export function isSubscriptionExpired(tenant: Pick<TenantRecord, "subscriptionSt
 // codigo/mensaje - usado tanto por tenantMiddleware (tenant default, rutas
 // sin autenticar) como por runWithAuthenticatedTenant en middleware/auth.ts
 // (tenant real del JWT), asi los dos caminos responden igual.
+//
+// Transferencia informada pendiente de confirmar: el negocio ya avisó que
+// pagó, pero el super-admin puede tardar dias en verla y confirmarla contra
+// el extracto. Mientras tanto NO se le corta el servicio por vencimiento
+// (prueba terminada o periodo pago vencido) -- recien si se RECHAZA la
+// transferencia vuelve a aplicar el bloqueo. Una suspension explicita
+// (SUSPENDED / isActive=false, puesta a mano o por MP) se respeta igual.
 export function getTenantBlock(
-  tenant: Pick<TenantRecord, "isActive" | "subscriptionStatus" | "trialEndsAt" | "paidUntil">
+  tenant: Pick<TenantRecord, "isActive" | "subscriptionStatus" | "trialEndsAt" | "paidUntil" | "hasPendingTransfer">
 ): { code: string; message: string } | null {
   if (isTenantSuspended(tenant)) {
     return {
       code: "TENANT_SUSPENDED",
       message: "Esta cuenta está suspendida. Contactá a soporte para reactivarla.",
     };
+  }
+
+  if (tenant.hasPendingTransfer) {
+    return null;
   }
 
   if (isTrialExpired(tenant)) {

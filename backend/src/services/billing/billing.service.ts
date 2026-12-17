@@ -117,7 +117,7 @@ export const billingService = {
     // middleware/tenant.ts#getTenantBlock): el frontend lo usa para dejarlo
     // entrar al sistema pero con todas las pantallas bloqueadas hasta que
     // pague (AppLayout -> BillingBlockedScreen), en vez de sacarlo afuera.
-    const block = getTenantBlock(tenant);
+    const block = getTenantBlock({ ...tenant, hasPendingTransfer: lastTransferReport?.status === "PENDING" });
     const monthlyPrice = getMonthlyPrice(tenant, effectivePlan);
     const reminders = await platformSettingsService.getBillingReminders();
 
@@ -195,6 +195,11 @@ export const billingService = {
         },
       }),
     ]);
+
+    // Con la transferencia pendiente deja de aplicar el corte por
+    // vencimiento (ver middleware/tenant.ts#getTenantBlock): sin invalidar
+    // el cache seguiria bloqueado hasta que se refresque.
+    invalidateTenantCache(tenant.slug, tenant.id);
 
     return report;
   },
