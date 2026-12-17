@@ -8,6 +8,8 @@ import { platformAuthMiddleware } from "../middleware/platformAuth";
 import { loginRateLimiter } from "../middleware/rateLimit";
 import { integrationKeyMiddleware } from "../middleware/integrationKey";
 import { financeIntegrationService } from "../services/financeIntegration.service";
+import { platformTenantService } from "../services/platformTenant.service";
+import prisma from "../prisma";
 
 const router = Router();
 
@@ -44,6 +46,25 @@ function uploadFirmwareMiddleware(req: any, res: any, next: any) {
 router.get("/integration/finance", integrationKeyMiddleware, async (_req, res, next) => {
   try {
     res.json(await financeIntegrationService.getFinanceSummary());
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Confirmar/rechazar desde mensualidades una transferencia informada por un
+// negocio -- mismo efecto que el boton de /platform-admin (ver
+// platformTenant.service.ts#reviewTransferReport), sin super-admin asociado.
+router.post("/integration/transfer-reports/:reportId/review", integrationKeyMiddleware, async (req, res, next) => {
+  try {
+    const reportId = String(req.params.reportId);
+    const report = await prisma.tenantTransferReport.findUnique({ where: { id: reportId }, select: { tenantId: true } });
+    if (!report) return res.status(404).json({ message: "Transferencia no encontrada" });
+    const note = typeof req.body?.note === "string" ? req.body.note.slice(0, 500) : undefined;
+    await platformTenantService.reviewTransferReport(report.tenantId, reportId, {
+      approve: req.body?.approve === true,
+      note,
+    });
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }

@@ -45,8 +45,18 @@ export const financeIntegrationService = {
         mpPreapprovalId: true,
         createdAt: true,
         transferReports: {
-          where: { status: "APPROVED", reviewedAt: { gte: since } },
-          select: { amount: true, reviewedAt: true, createdAt: true },
+          where: { OR: [{ status: "APPROVED", reviewedAt: { gte: since } }, { status: "PENDING" }] },
+          select: {
+            id: true,
+            status: true,
+            planId: true,
+            amount: true,
+            reference: true,
+            payerName: true,
+            note: true,
+            reviewedAt: true,
+            createdAt: true,
+          },
         },
         paymentLogs: {
           where: { createdAt: { gte: since }, note: { startsWith: "Mercado Pago: pago" } },
@@ -72,7 +82,7 @@ export const financeIntegrationService = {
     for (const t of tenants) {
       const p = await plan(t.planId);
       const payments: IntegrationPayment[] = [
-        ...t.transferReports.map((r) => ({
+        ...t.transferReports.filter((r) => r.status === "APPROVED").map((r) => ({
           date: r.reviewedAt ?? r.createdAt,
           amount: r.amount,
           method: "TRANSFER" as const,
@@ -101,6 +111,22 @@ export const financeIntegrationService = {
         createdAt: t.createdAt,
         lastSaleAt: lastSaleMap.get(t.id) ?? null,
         payments,
+        // Transferencias informadas que esperan confirmacion -- mensualidades
+        // las puede confirmar/rechazar via POST /integration/transfer-reports/:id/review.
+        pendingTransfers: await Promise.all(
+          t.transferReports
+            .filter((r) => r.status === "PENDING")
+            .map(async (r) => ({
+              id: r.id,
+              amount: r.amount,
+              reference: r.reference,
+              payerName: r.payerName,
+              note: r.note,
+              planId: r.planId,
+              planName: (await plan(r.planId)).name,
+              createdAt: r.createdAt,
+            }))
+        ),
       });
     }
 
