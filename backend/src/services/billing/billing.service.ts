@@ -117,7 +117,10 @@ export const billingService = {
     // middleware/tenant.ts#getTenantBlock): el frontend lo usa para dejarlo
     // entrar al sistema pero con todas las pantallas bloqueadas hasta que
     // pague (AppLayout -> BillingBlockedScreen), en vez de sacarlo afuera.
-    const block = getTenantBlock({ ...tenant, hasPendingTransfer: lastTransferReport?.status === "PENDING" });
+    const block = getTenantBlock({
+      ...tenant,
+      pendingTransferAt: lastTransferReport?.status === "PENDING" ? lastTransferReport.createdAt : null,
+    });
     const monthlyPrice = getMonthlyPrice(tenant, effectivePlan);
     const reminders = await platformSettingsService.getBillingReminders();
 

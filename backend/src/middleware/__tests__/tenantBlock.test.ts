@@ -15,19 +15,26 @@ describe("getTenantBlock con transferencia pendiente", () => {
 
   it("no bloquea un periodo pago vencido si informó una transferencia", () => {
     expect(
-      getTenantBlock({ isActive: true, subscriptionStatus: "ACTIVE", trialEndsAt: null, paidUntil: past, hasPendingTransfer: true })
+      getTenantBlock({ isActive: true, subscriptionStatus: "ACTIVE", trialEndsAt: null, paidUntil: past, pendingTransferAt: new Date() })
     ).toBeNull();
   });
 
   it("no bloquea una prueba vencida si informó una transferencia", () => {
     expect(
-      getTenantBlock({ isActive: true, subscriptionStatus: "TRIAL", trialEndsAt: past, paidUntil: null, hasPendingTransfer: true })
+      getTenantBlock({ isActive: true, subscriptionStatus: "TRIAL", trialEndsAt: past, paidUntil: null, pendingTransferAt: new Date() })
     ).toBeNull();
   });
 
   it("respeta una suspension explicita aunque haya transferencia pendiente", () => {
     expect(
-      getTenantBlock({ isActive: true, subscriptionStatus: "SUSPENDED", trialEndsAt: null, paidUntil: null, hasPendingTransfer: true })?.code
+      getTenantBlock({ isActive: true, subscriptionStatus: "SUSPENDED", trialEndsAt: null, paidUntil: null, pendingTransferAt: new Date() })?.code
     ).toBe("TENANT_SUSPENDED");
+  });
+
+  it("vuelve a bloquear si la transferencia lleva mas del tope sin confirmarse", () => {
+    const old = new Date(Date.now() - 16 * 24 * 60 * 60 * 1000);
+    expect(
+      getTenantBlock({ isActive: true, subscriptionStatus: "ACTIVE", trialEndsAt: null, paidUntil: past, pendingTransferAt: old })?.code
+    ).toBe("SUBSCRIPTION_EXPIRED");
   });
 });

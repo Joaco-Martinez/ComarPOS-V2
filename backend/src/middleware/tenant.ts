@@ -23,11 +23,13 @@ type TenantRecord = {
   subscriptionStatus: string;
   trialEndsAt: Date | null;
   paidUntil: Date | null;
-  // Tiene una transferencia informada todavia sin revisar (ver
-  // TenantTransferReport / billing.service.ts#reportTransfer). Mientras
-  // este en true no se le corta el servicio por vencimiento -- ver
-  // getTenantBlock.
-  hasPendingTransfer?: boolean;
+  // Cuando informó la transferencia todavia sin revisar (ver
+  // TenantTransferReport / billing.service.ts#reportTransfer), null si no
+  // tiene ninguna pendiente. Durante PENDING_TRANSFER_GRACE_DAYS desde esa
+  // fecha no se le corta el servicio por vencimiento -- ver getTenantBlock.
+  // Se guarda la fecha (no un booleano) para que el tope se cumpla solo
+  // aunque el registro quede en el cache en memoria.
+  pendingTransferAt?: Date | null;
 };
 
 const TENANT_SELECT = {
@@ -38,15 +40,29 @@ const TENANT_SELECT = {
   subscriptionStatus: true,
   trialEndsAt: true,
   paidUntil: true,
-  transferReports: { where: { status: "PENDING" as const }, select: { id: true }, take: 1 },
+  transferReports: {
+    where: { status: "PENDING" as const },
+    select: { createdAt: true },
+    orderBy: { createdAt: "desc" as const },
+    take: 1,
+  },
 };
 
 function toTenantRecord(
-  t: (Omit<TenantRecord, "hasPendingTransfer"> & { transferReports: { id: string }[] }) | null
+  t: (Omit<TenantRecord, "pendingTransferAt"> & { transferReports: { createdAt: Date }[] }) | null
 ): TenantRecord | null {
   if (!t) return null;
   const { transferReports, ...rest } = t;
-  return { ...rest, hasPendingTransfer: transferReports.length > 0 };
+  return { ...rest, pendingTransferAt: transferReports[0]?.createdAt ?? null };
+}
+
+// Tope de la gracia por transferencia informada: evita que alguien avise
+// una transferencia falsa y siga usando el sistema indefinidamente si el
+// super-admin no llega a revisarla.
+export const PENDING_TRANSFER_GRACE_DAYS = 15;
+
+export function hasPendingTransferGrace(pendingTransferAt: Date | null | undefined, now = Date.now()): boolean {
+  return !!pendingTransferAt && now - pendingTransferAt.getTime() < PENDING_TRANSFER_GRACE_DAYS * 24 * 60 * 60 * 1000;
 }
 
 // "grupo-vj" (tenant original, epoca pre-multi-tenant) ya no existe en la
@@ -155,12 +171,13 @@ export function isSubscriptionExpired(tenant: Pick<TenantRecord, "subscriptionSt
 //
 // Transferencia informada pendiente de confirmar: el negocio ya avisó que
 // pagó, pero el super-admin puede tardar dias en verla y confirmarla contra
-// el extracto. Mientras tanto NO se le corta el servicio por vencimiento
-// (prueba terminada o periodo pago vencido) -- recien si se RECHAZA la
-// transferencia vuelve a aplicar el bloqueo. Una suspension explicita
+// el extracto. Mientras tanto (hasta PENDING_TRANSFER_GRACE_DAYS desde que
+// la informó) NO se le corta el servicio por vencimiento (prueba terminada
+// o periodo pago vencido) -- si se RECHAZA la transferencia o pasa el tope
+// sin confirmarse, vuelve a aplicar el bloqueo. Una suspension explicita
 // (SUSPENDED / isActive=false, puesta a mano o por MP) se respeta igual.
 export function getTenantBlock(
-  tenant: Pick<TenantRecord, "isActive" | "subscriptionStatus" | "trialEndsAt" | "paidUntil" | "hasPendingTransfer">
+  tenant: Pick<TenantRecord, "isActive" | "subscriptionStatus" | "trialEndsAt" | "paidUntil" | "pendingTransferAt">
 ): { code: string; message: string } | null {
   if (isTenantSuspended(tenant)) {
     return {
@@ -169,7 +186,7 @@ export function getTenantBlock(
     };
   }
 
-  if (tenant.hasPendingTransfer) {
+  if (hasPendingTransferGrace(tenant.pendingTransferAt)) {
     return null;
   }
 
