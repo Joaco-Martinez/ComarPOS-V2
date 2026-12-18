@@ -14,6 +14,20 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.14',
+    date: '2026-12-18',
+    title: 'Actualizar precios con el Excel del proveedor',
+    sections: [
+      {
+        title: 'Nuevo',
+        items: [
+          'Precios desde Excel: en Proveedores → "Actualizar precios con Excel" subís la lista que te manda el proveedor y se actualizan los precios de sus productos. Antes de guardar ves el precio actual y el nuevo de cada uno, y podés dejar afuera los que quieras.',
+          'Podés cargar el precio del archivo como costo o como venta, sumarle un % (por ejemplo el IVA) y elegir si el precio de venta queda igual, sube en la misma proporción o se calcula con una ganancia fija.',
+        ],
+      },
+    ],
+  },
+  {
     version: '2.13',
     date: '2026-11-30',
     title: 'Link de la tienda con el logo del negocio',

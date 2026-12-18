@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { supplierService } from "../services/supplier.service";
+import { supplierPriceImportService } from "../services/supplierPriceImport.service";
 import { logAudit } from "../utils/auditLogger";
 
 function wrap(fn: (req: Request, res: Response) => Promise<any>) {
@@ -43,6 +44,22 @@ export const supplierController = {
   }),
 
   getPurchaseHistory: wrap(async (req) => supplierService.getPurchaseHistory(req.params.id as string)),
+
+  priceImportPreview: wrap(async (req) =>
+    supplierPriceImportService.preview(req.params.id as string, req.file, req.body ?? {})
+  ),
+
+  priceImportApply: wrap(async (req) => {
+    const result = await supplierPriceImportService.apply(req.params.id as string, req.file, req.body ?? {});
+    logAudit(req, "UPDATE", "Supplier", req.params.id as string, {
+      // multer entrega el nombre en latin1.
+      priceImport: Buffer.from(req.file!.originalname, "latin1").toString("utf8"),
+      count: result.count,
+      target: req.body.target,
+      saleMode: req.body.saleMode,
+    });
+    return result;
+  }),
 
   async linkProducts(req: Request, res: Response, next: NextFunction) {
     try {

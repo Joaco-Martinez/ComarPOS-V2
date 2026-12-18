@@ -10,7 +10,8 @@ import type { Supplier, Product } from '@/types';
 import { normalizeArray, fmtMoney, num } from '@/lib/helpers';
 import ResponsiveTable, { type ResponsiveTableColumn } from '@/components/mobile/ResponsiveTable';
 import FilterBar from '@/components/mobile/FilterBar';
-import { Truck, Plus, Edit2, Trash2, X, CreditCard, Package, Search } from 'lucide-react';
+import SupplierPriceImportModal from '@/components/SupplierPriceImportModal';
+import { Truck, Plus, Edit2, Trash2, X, CreditCard, Package, Search, FileSpreadsheet } from 'lucide-react';
 
 const emptyForm = { name: '', cuit: '', contactName: '', phone: '', email: '', address: '', notes: '' };
 
@@ -27,6 +28,7 @@ export default function ProveedoresPage() {
   const [confirmDelete, setConfirmDelete] = useState<Supplier | null>(null);
 
   const [detail, setDetail] = useState<Supplier | null>(null);
+  const [importing, setImporting] = useState<Supplier | null>(null);
   const [detailSearch, setDetailSearch] = useState('');
   const [bulkPct, setBulkPct] = useState('');
   const [bulkTarget, setBulkTarget] = useState<'sale' | 'cost' | 'both'>('sale');
@@ -228,6 +230,7 @@ export default function ProveedoresPage() {
                 key: 'acciones', header: '', render: (s) => (
                   <div style={{ display: 'flex', gap: 4 }}>
                     <button onClick={() => openDetail(s)} className="btn btn-ghost btn-xs" title="Productos y aumento de precios"><Package size={12} /></button>
+                    <button onClick={() => setImporting(s)} className="btn btn-ghost btn-xs" title="Actualizar precios con Excel"><FileSpreadsheet size={12} /></button>
                     <a href={`/${tenant}/cuentas-corrientes`} className="btn btn-ghost btn-xs" title="Cuenta corriente"><CreditCard size={12} /></a>
                     <button onClick={() => openEdit(s)} className="btn btn-ghost btn-xs"><Edit2 size={12} /></button>
                     <button onClick={() => setConfirmDelete(s)} className="btn btn-ghost btn-xs" style={{ color: 'var(--danger)' }}><Trash2 size={12} /></button>
@@ -261,9 +264,12 @@ export default function ProveedoresPage() {
                   <span>Deuda</span>
                   <span style={{ fontFamily: 'var(--mono)', fontWeight: 700, color: s.currentBalance > 0 ? 'var(--warn)' : 'var(--text3)' }}>{fmtMoney(s.currentBalance)}</span>
                 </div>
-                <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                   <button onClick={(e) => { e.stopPropagation(); openDetail(s); }} className="btn btn-ghost btn-xs" style={{ gap: 4 }}>
                     <Package size={12} /> Productos
+                  </button>
+                  <button onClick={(e) => { e.stopPropagation(); setImporting(s); }} className="btn btn-ghost btn-xs" style={{ gap: 4 }}>
+                    <FileSpreadsheet size={12} /> Precios con Excel
                   </button>
                   <a href={`/${tenant}/cuentas-corrientes`} onClick={(e) => e.stopPropagation()} className="btn btn-ghost btn-xs" style={{ gap: 4 }}>
                     <CreditCard size={12} /> Cta. cte.
@@ -342,6 +348,9 @@ export default function ProveedoresPage() {
               <button onClick={() => setDetail(null)} className="btn btn-ghost btn-xs"><X size={14} /></button>
             </div>
             <div className="modal-body">
+              <button onClick={() => { setImporting(detail); setDetail(null); }} className="btn btn-secondary btn-sm" style={{ gap: 6, marginBottom: 12 }}>
+                <FileSpreadsheet size={14} /> Actualizar precios con Excel
+              </button>
               <div style={{ padding: 10, background: 'var(--bg2)', borderRadius: 8, marginBottom: 12 }}>
                 <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Aumentar (o bajar) precios en bloque</div>
                 <div style={{ fontSize: 11, color: 'var(--text3)', marginBottom: 8 }}>
@@ -479,6 +488,14 @@ export default function ProveedoresPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {importing && (
+        <SupplierPriceImportModal
+          supplier={importing}
+          onClose={() => setImporting(null)}
+          onApplied={() => { setImporting(null); load(); }}
+        />
       )}
 
       {confirmDelete && (

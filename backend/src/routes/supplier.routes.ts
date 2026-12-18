@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { authMiddleware, requireAnyRole } from "../middleware/auth";
 import { requirePlanFeature } from "../middleware/planFeature";
+import { excelUpload } from "../middleware/excelUpload";
 import { supplierController } from "../controllers/supplier.controller";
 
 const router = Router();
@@ -26,6 +27,21 @@ router.post(
   requireAnyRole(["ADMIN"]),
   requirePlanFeature("proveedores"),
   supplierController.bulkPriceUpdate
+);
+// Precios desde el Excel del proveedor: preview no guarda nada, apply si.
+router.post(
+  "/:id/price-import/preview",
+  requireAnyRole(["ADMIN"]),
+  requirePlanFeature("proveedores"),
+  excelUpload,
+  supplierController.priceImportPreview
+);
+router.post(
+  "/:id/price-import/apply",
+  requireAnyRole(["ADMIN"]),
+  requirePlanFeature("proveedores"),
+  excelUpload,
+  supplierController.priceImportApply
 );
 
 export default router;

@@ -307,6 +307,10 @@ export const HELP_CATEGORIES: HelpCategory[] = [
         q: '¿Cómo cargo un proveedor nuevo?',
         a: 'Desde Proveedores → Nuevo proveedor, con sus datos de contacto. Después se lo puede asociar a las compras y órdenes de compra que le hagas.',
       },
+      {
+        q: '¿Cómo actualizo los precios con el Excel que me manda el proveedor?',
+        a: 'En Proveedores, tocá el ícono de planilla del proveedor ("Actualizar precios con Excel") y elegí el archivo .xlsx.\n- Las columnas de código, nombre y precio se detectan solas; si alguna no es la correcta, la cambiás ahí mismo.\n- Indicá si el precio del archivo es tu costo o tu precio de venta, y si hay que sumarle un % (por ejemplo 21 si viene sin IVA). Si es tu costo, podés dejar la venta como está, subirla en la misma proporción o calcularla con una ganancia fija.\n- Antes de guardar ves el precio actual y el nuevo de cada producto, y podés destildar los que no quieras tocar.\n- Solo se actualizan productos vinculados a ese proveedor, reconocidos por código (SKU) o por nombre exacto. No se crean productos nuevos.',
+      },
     ],
   },
   {
