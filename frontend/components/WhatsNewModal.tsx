@@ -10,7 +10,7 @@ import { useParams } from 'next/navigation';
 // navegador. No usa el store de notificaciones (Notification model) a
 // proposito: esto es un anuncio de producto para TODOS los usuarios, no un
 // evento de negocio individual.
-const LATEST_ID = 'etiquetas-hoja-2026-11-29';
+const LATEST_ID = 'precios-excel-2026-12-18';
 const STORAGE_KEY = 'comarpos-whatsnew-seen';
 
 export default function WhatsNewModal() {
@@ -40,21 +40,21 @@ export default function WhatsNewModal() {
             </div>
             <div>
               <div style={{ fontSize: 10, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 1, fontWeight: 700 }}>Novedades</div>
-              <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)' }}>Etiquetas en hojas precortadas</div>
+              <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)' }}>Actualizá precios con el Excel del proveedor</div>
             </div>
           </div>
           <button className="btn btn-ghost btn-xs" onClick={dismiss}><X size={14} /></button>
         </div>
 
         <p style={{ fontSize: 13, color: 'var(--text2)', lineHeight: 1.6, margin: '0 0 12px' }}>
-          Si comprás hojas de etiquetas autoadhesivas (ej. A4 por Mercado Libre), ahora el PDF cae justo en cada etiqueta.
+          Subí la lista que te manda tu proveedor y actualizá los precios de todos sus productos de una sola vez.
         </p>
 
         <ul style={{ fontSize: 13, color: 'var(--text2)', lineHeight: 1.7, margin: '0 0 18px', paddingLeft: 18 }}>
-          <li><strong>Dónde</strong>: en Productos → Imprimir etiquetas, paso 3 &quot;Hoja para imprimir&quot;.</li>
-          <li><strong>Todo a medida</strong>: papel (A4, Carta, Oficio o propio), márgenes, separación entre etiquetas en mm, y cuántas columnas y filas trae la hoja.</li>
-          <li><strong>Hojas empezadas</strong>: indicá cuántas etiquetas ya usaste y el PDF arranca en la siguiente.</li>
-          <li><strong>Al imprimir</strong>: elegí escala 100% / &quot;Tamaño real&quot;, no &quot;Ajustar a la página&quot;.</li>
+          <li><strong>Dónde</strong>: en Proveedores, tocá el ícono de planilla &quot;Actualizar precios con Excel&quot; y elegí el archivo .xlsx.</li>
+          <li><strong>Costo o venta</strong>: elegí qué precio trae el archivo, sumale un % (por ejemplo el IVA) y decidí si el precio de venta queda igual, sube en la misma proporción o se calcula con tu ganancia.</li>
+          <li><strong>Revisás antes de guardar</strong>: ves el precio actual y el nuevo de cada producto, y destildás los que no quieras cambiar.</li>
+          <li><strong>Importante</strong>: los productos tienen que estar vinculados al proveedor. Se reconocen por código (SKU) o por nombre exacto.</li>
         </ul>
 
         <div style={{ display: 'flex', gap: 8 }}>
